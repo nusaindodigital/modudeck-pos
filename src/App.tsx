@@ -238,7 +238,7 @@ export default function App() {
     if (discountValue > cartSubtotal) { setNotice('Diskon tidak boleh melebihi subtotal.'); return }
     if (paymentMethod === 'cash' && receivedValue < cartTotal) { setNotice('Uang pembayaran masih kurang.'); return }
     setCheckoutBusy(true); setNotice('')
-    const { data, error } = await supabase.rpc('create_pos_sale', {
+    let { data, error } = await supabase.rpc('create_pos_sale', {
       p_workspace_id: workspace.id,
       p_items: cart.map(line => ({ product_id: line.product.id, quantity: line.quantity })),
       p_discount: discountValue,
@@ -246,6 +246,19 @@ export default function App() {
       p_paid_amount: receivedValue,
       p_shift_id: activeShift?.id ?? null
     })
+    // Keep the currently deployed POS usable while migration 005 is pending
+    // or while PostgREST is refreshing its schema cache.
+    if (error?.code === 'PGRST202') {
+      const legacyResult = await supabase.rpc('create_pos_sale', {
+        p_workspace_id: workspace.id,
+        p_items: cart.map(line => ({ product_id: line.product.id, quantity: line.quantity })),
+        p_discount: discountValue,
+        p_payment_method: paymentMethod,
+        p_paid_amount: receivedValue
+      })
+      data = legacyResult.data
+      error = legacyResult.error
+    }
     if (error) setNotice(error.message)
     else {
       setReceipt(data as typeof receipt)
