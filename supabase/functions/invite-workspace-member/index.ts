@@ -93,7 +93,7 @@ Deno.serve(async (req: Request) => {
       return respond({ error: createError?.message ?? "Akun gagal dibuat." }, 400)
     }
 
-    const { error: membershipInsertError } = await callerClient.from("memberships").insert({
+    const { error: membershipInsertError } = await adminClient.from("memberships").insert({
       workspace_id: workspaceId,
       user_id: created.user.id,
       role,
@@ -141,7 +141,7 @@ Deno.serve(async (req: Request) => {
     return respond({ error: inviteError?.message ?? "Undangan email gagal dibuat." }, 400)
   }
 
-  const { error: insertError } = await callerClient.from("memberships").insert({
+  const { error: insertError } = await adminClient.from("memberships").insert({
     workspace_id: workspaceId,
     user_id: invited.user.id,
     role,
