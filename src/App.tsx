@@ -14,6 +14,7 @@ type Page = 'dashboard' | 'products' | 'cashier' | 'users' | 'reports' | 'settin
 type Workspace = { id: string; name: string; slug: string }
 type Product = { id: string; workspace_id: string; name: string; sku: string | null; category: string | null; price: number; cost: number; stock: number; is_active: boolean; created_at: string }
 type Member = { id: string; role: string; user_id: string; created_at: string }
+type Sale = { id: string; invoice_no: string; subtotal: number; discount: number; total: number; payment_method: string; paid_amount: number; change_amount: number; created_at: string }
 const money = (n: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n || 0)
 const nav = [
   { id: 'dashboard' as Page, label: 'Dashboard', icon: LayoutDashboard },
@@ -37,6 +38,7 @@ export default function App() {
   const [page, setPage] = useState<Page>('dashboard')
   const [products, setProducts] = useState<Product[]>([])
   const [members, setMembers] = useState<Member[]>([])
+  const [sales, setSales] = useState<Sale[]>([])
   const [loadingData, setLoadingData] = useState(false)
   const [search, setSearch] = useState('')
   const [modal, setModal] = useState(false)
@@ -69,13 +71,16 @@ export default function App() {
   const loadData = useCallback(async () => {
     if (!supabase || !workspace) return
     setLoadingData(true)
-    const [p, m] = await Promise.all([
+    const [p, m, s] = await Promise.all([
       supabase.from('products').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }),
-      supabase.from('memberships').select('id,role,user_id,created_at').eq('workspace_id', workspace.id).order('created_at')
+      supabase.from('memberships').select('id,role,user_id,created_at').eq('workspace_id', workspace.id).order('created_at'),
+      supabase.from('sales').select('id,invoice_no,subtotal,discount,total,payment_method,paid_amount,change_amount,created_at').eq('workspace_id', workspace.id).order('created_at', { ascending: false }).limit(100)
     ])
     if (p.error) setNotice(p.error.message)
     else setProducts((p.data || []) as Product[])
     if (!m.error) setMembers((m.data || []) as Member[])
+    if (!s.error) setSales((s.data || []) as Sale[])
+    else if (s.error.code !== '42P01') setNotice(s.error.message)
     setLoadingData(false)
   }, [workspace])
 
@@ -193,7 +198,7 @@ export default function App() {
         </div>
       </section>}
       {page === 'users' && <section className="panel"><div className="panel-head"><div><h2>Anggota toko</h2><p>{members.length} akun terdaftar di workspace ini.</p></div></div><div className="table-wrap"><table><thead><tr><th>USER ID</th><th>PERAN</th><th>BERGABUNG</th></tr></thead><tbody>{members.map(m => <tr key={m.id}><td><b>{m.user_id === session.user.id ? 'Akun saya' : m.user_id.slice(0,8) + '…'}</b><small>{m.user_id}</small></td><td><span className="role-pill">{m.role.toUpperCase()}</span></td><td>{new Date(m.created_at).toLocaleDateString('id-ID')}</td></tr>)}</tbody></table></div><p className="hint">Undangan dan pengaturan hak akses anggota akan diaktifkan setelah modul keamanan pengguna selesai.</p></section>}
-      {page === 'reports' && <section className="panel coming-panel"><BarChart3 size={32}/><h2>Laporan penjualan</h2><p>Laporan omzet, laba, produk terlaris, dan rekap transaksi akan muncul setelah modul kasir aktif.</p><span className="status-chip">MENUNGGU DATA TRANSAKSI</span></section>}
+      {page === 'reports' && <><div className="stats-grid report-stats"><article className="stat-card"><div className="stat-top"><span>Total transaksi</span><ClipboardList/></div><strong>{sales.length}</strong><small>100 transaksi terbaru maksimal</small></article><article className="stat-card"><div className="stat-top"><span>Total omzet tercatat</span><Wallet/></div><strong>{money(sales.reduce((sum,s) => sum + Number(s.total),0))}</strong><small>Dari transaksi yang ditampilkan</small></article><article className="stat-card"><div className="stat-top"><span>Rata-rata transaksi</span><TrendingUp/></div><strong>{money(sales.length ? sales.reduce((sum,s) => sum + Number(s.total),0) / sales.length : 0)}</strong><small>Nilai rata-rata per transaksi</small></article><article className="stat-card"><div className="stat-top"><span>Transaksi tunai</span><CircleDollarSign/></div><strong>{sales.filter(s => s.payment_method === 'cash').length}</strong><small>Transaksi pembayaran tunai</small></article></div><section className="panel products-panel"><div className="panel-head"><div><h2>Riwayat transaksi</h2><p>Daftar 100 transaksi terbaru dari toko ini.</p></div><button className="text-btn" onClick={() => void loadData()}><Activity size={14}/> Segarkan</button></div>{loadingData ? <div className="empty-state">Memuat transaksi...</div> : sales.length === 0 ? <div className="empty-state"><ClipboardList size={28}/><b>Belum ada transaksi</b><span>Transaksi yang berhasil akan muncul di sini.</span></div> : <div className="table-wrap"><table><thead><tr><th>NO. STRUK</th><th>WAKTU</th><th>PEMBAYARAN</th><th>TOTAL</th><th>STATUS</th></tr></thead><tbody>{sales.map(s => <tr key={s.id}><td><b>{s.invoice_no}</b></td><td>{new Date(s.created_at).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'})}</td><td>{({cash:'Tunai',qris:'QRIS',transfer:'Transfer',debit:'Kartu debit'} as Record<string,string>)[s.payment_method] || s.payment_method}</td><td><b>{money(Number(s.total))}</b></td><td><span className="stock">Berhasil</span></td></tr>)}</tbody></table></div>}</section></>}
       {page === 'settings' && <section className="panel settings-panel"><div className="panel-head"><div><h2>Informasi toko</h2><p>Identitas workspace aktif.</p></div></div><div className="setting-row"><span>Nama toko</span><b>{workspace?.name || '-'}</b></div><div className="setting-row"><span>Slug workspace</span><b>{workspace?.slug || '-'}</b></div><div className="setting-row"><span>Email akun</span><b>{session.user.email}</b></div><div className="setting-row"><span>Peran akun</span><b>Owner</b></div></section>}
       </main><footer className="dash-footer">© 2026 MODUDECK POS <span>Simple tools. Better business.</span></footer></div>
     {receipt && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setReceipt(null) }}><section className="receipt-modal"><div className="receipt-mark"><Check size={23}/></div><h2>Transaksi berhasil</h2><p className="receipt-subtitle">Pembayaran telah tersimpan dan stok diperbarui.</p><div className="receipt-paper"><div className="receipt-title">MODUDECK POS</div><div className="receipt-number">{receipt.invoice_no}</div><div className="receipt-rule"/><div><span>Subtotal</span><b>{money(receipt.subtotal)}</b></div><div><span>Diskon</span><b>{money(receipt.discount)}</b></div><div className="receipt-total"><span>TOTAL</span><b>{money(receipt.total)}</b></div><div><span>Pembayaran</span><b>{receipt.payment_method.toUpperCase()}</b></div><div><span>Diterima</span><b>{money(receipt.paid_amount)}</b></div><div><span>Kembalian</span><b>{money(receipt.change_amount)}</b></div><div className="receipt-rule"/><small>Terima kasih telah berbelanja.</small></div><div className="modal-actions"><button className="secondary-btn" onClick={() => setReceipt(null)}>Tutup</button><button className="primary-btn" onClick={() => window.print()}>Cetak struk</button></div></section></div>}
