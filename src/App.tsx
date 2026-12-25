@@ -161,13 +161,58 @@ export default function App() {
   }
   async function voidSale(sale: Sale) {
     if (!supabase || sale.status !== 'completed') return
-    const reason = window.prompt('Masukkan alasan pembatalan transaksi ' + sale.invoice_no + ':')
+    const reason = window.prompt('Masukkan alasan pembatalan/koreksi transaksi ' + sale.invoice_no + ':')
     if (reason === null) return
     if (!reason.trim()) { setNotice('Alasan pembatalan wajib diisi.'); return }
     setSaving(true); setNotice('')
-    const { error } = await supabase.rpc('void_pos_sale', { p_sale_id: sale.id, p_reason: reason.trim() })
-    if (error) setNotice(error.message)
-    else { setNotice('Transaksi dibatalkan. Stok dikembalikan dan audit trail tersimpan.'); await loadData() }
+
+    const { error } = await supabase.rpc('void_pos_sale', {
+      p_sale_id: sale.id,
+      p_reason: reason.trim()
+    })
+
+    if (!error) {
+      setNotice('Transaksi dibatalkan. Stok dikembalikan dan audit trail tersimpan.')
+      await loadData()
+      setSaving(false)
+      return
+    }
+
+    if (error.message.includes('Shift transaksi sudah ditutup')) {
+      const confirmed = window.confirm(
+        'Transaksi ini berasal dari shift yang sudah ditutup. Lanjutkan melalui KOREKSI RESMI?\n\n' +
+        'Shift yang sudah ditutup dan angka kas finalnya tidak akan diubah. Stok akan dikembalikan dan koreksi dicatat di audit trail.\n\n' +
+        'Pastikan dana transaksi benar-benar sudah dikembalikan kepada pelanggan sebelum memilih OK.'
+      )
+      if (!confirmed) {
+        setNotice('Koreksi dibatalkan. Tidak ada perubahan pada transaksi.')
+        setSaving(false)
+        return
+      }
+
+      const refundConfirmed = window.confirm(
+        'KONFIRMASI PENGEMBALIAN DANA\n\n' +
+        'Apakah dana transaksi ini benar-benar sudah dikembalikan kepada pelanggan melalui metode pembayaran yang sesuai?'
+      )
+      if (!refundConfirmed) {
+        setNotice('Koreksi tidak dilanjutkan karena pengembalian dana belum dikonfirmasi.')
+        setSaving(false)
+        return
+      }
+
+      const { error: correctionError } = await supabase.rpc('correct_closed_shift_sale', {
+        p_sale_id: sale.id,
+        p_reason: reason.trim(),
+        p_refund_confirmed: true
+      })
+      if (correctionError) setNotice(correctionError.message)
+      else {
+        setNotice('Koreksi resmi berhasil. Stok dikembalikan, audit trail tersimpan, dan saldo final shift lama tetap tidak berubah.')
+        await loadData()
+      }
+    } else {
+      setNotice(error.message)
+    }
     setSaving(false)
   }
   async function voidExpense(expense: Expense) {
