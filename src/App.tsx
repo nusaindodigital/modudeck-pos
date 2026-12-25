@@ -44,6 +44,12 @@ export default function App() {
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
   const [productForm, setProductForm] = useState({ name: '', sku: '', category: '', price: '', cost: '', stock: '0' })
+  const [cart, setCart] = useState<Array<{ product: Product; quantity: number }>>([])
+  const [discount, setDiscount] = useState('0')
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'qris' | 'transfer' | 'debit'>('cash')
+  const [cashReceived, setCashReceived] = useState('')
+  const [checkoutBusy, setCheckoutBusy] = useState(false)
+  const [receipt, setReceipt] = useState<{ sale_id: string; invoice_no: string; subtotal: number; discount: number; total: number; payment_method: string; paid_amount: number; change_amount: number; item_count: number } | null>(null)
 
   useEffect(() => {
     if (!supabase) return
@@ -126,7 +132,46 @@ export default function App() {
     if (error) setNotice(error.message); else await loadData()
   }
 
-  const filteredProducts = useMemo(() => products.filter(p => [p.name, p.sku || '', p.category || ''].join(' ').toLowerCase().includes(search.toLowerCase())), [products, search])
+  const cartSubtotal = cart.reduce((sum, line) => sum + line.product.price * line.quantity, 0)
+  const discountValue = Math.max(0, Number(discount) || 0)
+  const cartTotal = Math.max(0, cartSubtotal - discountValue)
+  const receivedValue = paymentMethod === 'cash' ? Math.max(0, Number(cashReceived) || 0) : cartTotal
+  function addToCart(product: Product) {
+    if (product.stock < 1) return
+    setCart(current => {
+      const found = current.find(line => line.product.id === product.id)
+      if (found) return current.map(line => line.product.id === product.id ? { ...line, quantity: Math.min(line.quantity + 1, product.stock) } : line)
+      return [...current, { product, quantity: 1 }]
+    })
+  }
+  function changeCartQuantity(productId: string, next: number) {
+    setCart(current => current.flatMap(line => {
+      if (line.product.id !== productId) return [line]
+      if (next <= 0) return []
+      return [{ ...line, quantity: Math.min(next, line.product.stock) }]
+    }))
+  }
+  async function completeCheckout() {
+    if (!supabase || !workspace || cart.length === 0 || checkoutBusy) return
+    if (discountValue > cartSubtotal) { setNotice('Diskon tidak boleh melebihi subtotal.'); return }
+    if (paymentMethod === 'cash' && receivedValue < cartTotal) { setNotice('Uang pembayaran masih kurang.'); return }
+    setCheckoutBusy(true); setNotice('')
+    const { data, error } = await supabase.rpc('create_pos_sale', {
+      p_workspace_id: workspace.id,
+      p_items: cart.map(line => ({ product_id: line.product.id, quantity: line.quantity })),
+      p_discount: discountValue,
+      p_payment_method: paymentMethod,
+      p_paid_amount: receivedValue
+    })
+    if (error) setNotice(error.message)
+    else {
+      setReceipt(data as typeof receipt)
+      setCart([]); setDiscount('0'); setCashReceived('')
+      await loadData()
+    }
+    setCheckoutBusy(false)
+  }
+  const filteredProducts = useMemo(() => products.filter(p => p.is_active && [p.name, p.sku || '', p.category || ''].join(' ').toLowerCase().includes(search.toLowerCase())), [products, search])
   const lowStock = products.filter(p => p.stock <= 5)
   const inventoryValue = products.reduce((sum, p) => sum + p.cost * p.stock, 0)
   const retailValue = products.reduce((sum, p) => sum + p.price * p.stock, 0)
@@ -138,11 +183,20 @@ export default function App() {
       {notice && <div className="inline-notice"><AlertCircle size={16}/>{notice}<button onClick={() => setNotice('')}><X size={15}/></button></div>}
       {page === 'dashboard' && <><div className="stats-grid"><article className="stat-card"><div className="stat-top"><span>Total produk</span><Package/></div><strong>{products.length}</strong><small>Produk terdaftar</small></article><article className="stat-card"><div className="stat-top"><span>Stok menipis</span><Boxes/></div><strong>{lowStock.length}</strong><small>Stok 5 atau kurang</small></article><article className="stat-card"><div className="stat-top"><span>Nilai modal stok</span><Wallet/></div><strong>{money(inventoryValue)}</strong><small>Estimasi nilai persediaan</small></article><article className="stat-card"><div className="stat-top"><span>Nilai jual stok</span><CircleDollarSign/></div><strong>{money(retailValue)}</strong><small>Potensi nilai penjualan</small></article></div><div className="content-grid"><section className="panel"><div className="panel-head"><div><h2>Produk terbaru</h2><p>Produk yang baru ditambahkan ke toko.</p></div><button className="text-btn" onClick={() => setPage('products')}>Lihat semua <ArrowRight size={14}/></button></div>{products.length === 0 ? <div className="empty-state"><Package size={28}/><b>Belum ada produk</b><span>Tambahkan produk pertama untuk mulai mengelola katalog.</span><button className="primary-btn" onClick={openNewProduct}><Plus size={16}/> Tambah produk</button></div> : <div className="table-wrap"><table><thead><tr><th>PRODUK</th><th>HARGA</th><th>STOK</th></tr></thead><tbody>{products.slice(0,5).map(p => <tr key={p.id}><td><b>{p.name}</b><small>{p.sku || p.category || 'Tanpa SKU'}</small></td><td>{money(p.price)}</td><td><span className={p.stock <= 5 ? 'stock low' : 'stock'}>{p.stock}</span></td></tr>)}</tbody></table></div>}</section><section className="panel"><div className="panel-head"><div><h2>Perlu diperhatikan</h2><p>Kondisi persediaan toko.</p></div><Activity size={19}/></div>{lowStock.length ? <div className="alert-list">{lowStock.slice(0,6).map(p => <div className="alert-row" key={p.id}><span className="alert-dot"/><span><b>{p.name}</b><small>Stok tersisa {p.stock}</small></span><button onClick={() => { setPage('products'); openEditProduct(p) }}>Atur</button></div>)}</div> : <div className="calm-state"><Check size={22}/><b>Stok aman</b><span>Belum ada produk dengan stok 5 atau kurang.</span></div>}<div className="quick-actions"><button onClick={openNewProduct}><Plus size={16}/>Tambah produk</button><button onClick={() => setPage('reports')}><BarChart3 size={16}/>Lihat laporan</button></div></section></div></>}
       {page === 'products' && <section className="panel products-panel"><div className="panel-head"><div><h2>Daftar produk</h2><p>{products.length} produk dalam katalog tokomu.</p></div><div className="search-box"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama, SKU, kategori..."/></div></div>{loadingData ? <div className="empty-state">Memuat produk...</div> : filteredProducts.length === 0 ? <div className="empty-state"><Package size={28}/><b>{search ? 'Produk tidak ditemukan' : 'Katalog masih kosong'}</b><span>{search ? 'Coba kata pencarian lain.' : 'Tambahkan produk untuk mengisi katalog.'}</span>{!search && <button className="primary-btn" onClick={openNewProduct}><Plus size={16}/> Tambah produk</button>}</div> : <div className="table-wrap"><table><thead><tr><th>NAMA PRODUK</th><th>KATEGORI</th><th>HARGA JUAL</th><th>MODAL</th><th>STOK</th><th>AKSI</th></tr></thead><tbody>{filteredProducts.map(p => <tr key={p.id}><td><b>{p.name}</b><small>{p.sku || 'SKU belum diisi'}</small></td><td>{p.category || 'Umum'}</td><td>{money(p.price)}</td><td>{money(p.cost)}</td><td><span className={p.stock <= 5 ? 'stock low' : 'stock'}>{p.stock}</span></td><td><div className="row-actions"><button title="Edit" onClick={() => openEditProduct(p)}><Pencil size={15}/></button><button title="Hapus" onClick={() => deleteProduct(p)}><Trash2 size={15}/></button></div></td></tr>)}</tbody></table></div>}</section>}
-      {page === 'cashier' && <section className="panel coming-panel"><ShoppingCart size={32}/><h2>Kasir sedang disiapkan</h2><p>Modul transaksi akan terhubung dengan katalog produk, stok, diskon, pembayaran, dan struk.</p><span className="status-chip">TAHAP BERIKUTNYA</span></section>}
+      {page === 'cashier' && <section className="cashier-layout">
+        <div className="panel cashier-products"><div className="panel-head"><div><h2>Pilih produk</h2><p>Sentuh produk untuk memasukkannya ke keranjang.</p></div><span className="role-pill">{filteredProducts.length} PRODUK</span></div><div className="search-box cashier-search"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama atau SKU produk..."/></div>
+          {filteredProducts.length === 0 ? <div className="empty-state"><Package size={28}/><b>Produk tidak tersedia</b><span>Tambahkan produk aktif melalui menu Produk.</span></div> : <div className="cashier-product-grid">{filteredProducts.map(p => <button className="cashier-product" key={p.id} disabled={p.stock < 1} onClick={() => addToCart(p)}><span className="product-icon"><Package size={20}/></span><b>{p.name}</b><small>{p.sku || p.category || 'Produk'}</small><strong>{money(p.price)}</strong><span className={p.stock < 1 ? 'product-stock out' : 'product-stock'}>{p.stock < 1 ? 'Stok habis' : 'Stok ' + p.stock}</span></button>)}</div>}
+        </div>
+        <div className="panel cart-panel"><div className="panel-head"><div><h2>Keranjang</h2><p>{cart.length} jenis produk</p></div><button className="text-btn" onClick={() => setCart([])} disabled={cart.length === 0}>Kosongkan</button></div>
+          {cart.length === 0 ? <div className="cart-empty"><ShoppingCart size={28}/><b>Keranjang masih kosong</b><span>Pilih produk di sebelah kiri untuk memulai transaksi.</span></div> : <div className="cart-lines">{cart.map(line => <div className="cart-line" key={line.product.id}><div className="cart-line-info"><b>{line.product.name}</b><small>{money(line.product.price)} / item</small><strong>{money(line.product.price * line.quantity)}</strong></div><div className="qty-control"><button onClick={() => changeCartQuantity(line.product.id,line.quantity-1)} aria-label="Kurangi">−</button><b>{line.quantity}</b><button onClick={() => changeCartQuantity(line.product.id,line.quantity+1)} disabled={line.quantity >= line.product.stock} aria-label="Tambah">+</button></div></div>)}</div>}
+          <div className="checkout-summary"><div><span>Subtotal</span><b>{money(cartSubtotal)}</b></div><label>Diskon (Rp)<input type="number" min="0" step="1" value={discount} onChange={e => setDiscount(e.target.value)}/></label><div className="total-row"><span>Total bayar</span><strong>{money(cartTotal)}</strong></div><label>Metode pembayaran<select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value as typeof paymentMethod)}><option value="cash">Tunai</option><option value="qris">QRIS</option><option value="transfer">Transfer</option><option value="debit">Kartu debit</option></select></label>{paymentMethod === 'cash' && <label>Uang diterima (Rp)<input type="number" min="0" step="1" value={cashReceived} onChange={e => setCashReceived(e.target.value)} placeholder="Masukkan uang dari pelanggan"/></label>}{paymentMethod === 'cash' && <div className="change-row"><span>Kembalian</span><b>{money(Math.max(0,receivedValue-cartTotal))}</b></div>}<button className="checkout-btn" onClick={completeCheckout} disabled={cart.length === 0 || checkoutBusy || (paymentMethod === 'cash' && receivedValue < cartTotal)}>{checkoutBusy ? 'Memproses transaksi...' : 'Selesaikan pembayaran' } <ArrowRight size={17}/></button><small className="checkout-note">Stok akan berkurang otomatis setelah transaksi berhasil disimpan.</small></div>
+        </div>
+      </section>}
       {page === 'users' && <section className="panel"><div className="panel-head"><div><h2>Anggota toko</h2><p>{members.length} akun terdaftar di workspace ini.</p></div></div><div className="table-wrap"><table><thead><tr><th>USER ID</th><th>PERAN</th><th>BERGABUNG</th></tr></thead><tbody>{members.map(m => <tr key={m.id}><td><b>{m.user_id === session.user.id ? 'Akun saya' : m.user_id.slice(0,8) + '…'}</b><small>{m.user_id}</small></td><td><span className="role-pill">{m.role.toUpperCase()}</span></td><td>{new Date(m.created_at).toLocaleDateString('id-ID')}</td></tr>)}</tbody></table></div><p className="hint">Undangan dan pengaturan hak akses anggota akan diaktifkan setelah modul keamanan pengguna selesai.</p></section>}
       {page === 'reports' && <section className="panel coming-panel"><BarChart3 size={32}/><h2>Laporan penjualan</h2><p>Laporan omzet, laba, produk terlaris, dan rekap transaksi akan muncul setelah modul kasir aktif.</p><span className="status-chip">MENUNGGU DATA TRANSAKSI</span></section>}
       {page === 'settings' && <section className="panel settings-panel"><div className="panel-head"><div><h2>Informasi toko</h2><p>Identitas workspace aktif.</p></div></div><div className="setting-row"><span>Nama toko</span><b>{workspace?.name || '-'}</b></div><div className="setting-row"><span>Slug workspace</span><b>{workspace?.slug || '-'}</b></div><div className="setting-row"><span>Email akun</span><b>{session.user.email}</b></div><div className="setting-row"><span>Peran akun</span><b>Owner</b></div></section>}
       </main><footer className="dash-footer">© 2026 MODUDECK POS <span>Simple tools. Better business.</span></footer></div>
+    {receipt && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setReceipt(null) }}><section className="receipt-modal"><div className="receipt-mark"><Check size={23}/></div><h2>Transaksi berhasil</h2><p className="receipt-subtitle">Pembayaran telah tersimpan dan stok diperbarui.</p><div className="receipt-paper"><div className="receipt-title">MODUDECK POS</div><div className="receipt-number">{receipt.invoice_no}</div><div className="receipt-rule"/><div><span>Subtotal</span><b>{money(receipt.subtotal)}</b></div><div><span>Diskon</span><b>{money(receipt.discount)}</b></div><div className="receipt-total"><span>TOTAL</span><b>{money(receipt.total)}</b></div><div><span>Pembayaran</span><b>{receipt.payment_method.toUpperCase()}</b></div><div><span>Diterima</span><b>{money(receipt.paid_amount)}</b></div><div><span>Kembalian</span><b>{money(receipt.change_amount)}</b></div><div className="receipt-rule"/><small>Terima kasih telah berbelanja.</small></div><div className="modal-actions"><button className="secondary-btn" onClick={() => setReceipt(null)}>Tutup</button><button className="primary-btn" onClick={() => window.print()}>Cetak struk</button></div></section></div>}
     {modal && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setModal(false) }}><section className="product-modal"><div className="modal-head"><div><span className="date-label">{editing ? 'PERBARUI KATALOG' : 'KATALOG TOKO'}</span><h2>{editing ? 'Edit produk' : 'Tambah produk'}</h2></div><button className="icon-btn" onClick={() => setModal(false)}><X size={19}/></button></div><form onSubmit={saveProduct}><label>Nama produk<input required value={productForm.name} onChange={e => setProductForm({...productForm,name:e.target.value})} placeholder="Contoh: Kopi Susu"/></label><div className="form-two"><label>SKU / kode produk<input value={productForm.sku} onChange={e => setProductForm({...productForm,sku:e.target.value})} placeholder="Opsional"/></label><label>Kategori<input value={productForm.category} onChange={e => setProductForm({...productForm,category:e.target.value})} placeholder="Contoh: Minuman"/></label></div><div className="form-two"><label>Harga jual (Rp)<input required type="number" min="0" step="1" value={productForm.price} onChange={e => setProductForm({...productForm,price:e.target.value})} placeholder="0"/></label><label>Harga modal (Rp)<input type="number" min="0" step="1" value={productForm.cost} onChange={e => setProductForm({...productForm,cost:e.target.value})} placeholder="0"/></label></div><label>Stok awal<input type="number" min="0" step="1" value={productForm.stock} onChange={e => setProductForm({...productForm,stock:e.target.value})}/></label>{formError && <div className="form-error"><AlertCircle size={15}/>{formError}</div>}<div className="modal-actions"><button type="button" className="secondary-btn" onClick={() => setModal(false)}>Batal</button><button className="primary-btn" disabled={saving}>{saving ? 'Menyimpan...' : editing ? 'Simpan perubahan' : 'Simpan produk'}</button></div></form></section></div>}
   </main>
 
