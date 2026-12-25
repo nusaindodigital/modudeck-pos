@@ -1,11 +1,28 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { ArrowRight, BarChart3, Check, Eye, EyeOff, LockKeyhole, Mail, ShoppingBag, Store, Zap, LogOut, AlertCircle } from 'lucide-react'
+import {
+  Activity, ArrowDownRight, ArrowRight, BarChart3, Bell, Boxes, Check, ChevronDown,
+  CircleDollarSign, ClipboardList, Eye, EyeOff, Home, LayoutDashboard, LockKeyhole,
+  LogOut, Mail, Menu, Package, Plus, Search, Settings, ShoppingBag, ShoppingCart,
+  Store, Trash2, TrendingUp, Users, Wallet, X, Zap, Pencil, AlertCircle
+} from 'lucide-react'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 type Mode = 'login' | 'register'
+type Page = 'dashboard' | 'products' | 'cashier' | 'users' | 'reports' | 'settings'
 type Workspace = { id: string; name: string; slug: string }
+type Product = { id: string; workspace_id: string; name: string; sku: string | null; category: string | null; price: number; cost: number; stock: number; is_active: boolean; created_at: string }
+type Member = { id: string; role: string; user_id: string; created_at: string }
+const money = (n: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n || 0)
+const nav = [
+  { id: 'dashboard' as Page, label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'cashier' as Page, label: 'Kasir', icon: ShoppingCart },
+  { id: 'products' as Page, label: 'Produk', icon: Package },
+  { id: 'users' as Page, label: 'Pengguna', icon: Users },
+  { id: 'reports' as Page, label: 'Laporan', icon: BarChart3 },
+  { id: 'settings' as Page, label: 'Pengaturan', icon: Settings },
+]
 export default function App() {
   const [mode, setMode] = useState<Mode>('login')
   const [show, setShow] = useState(false)
@@ -17,6 +34,16 @@ export default function App() {
   const [storeName, setStoreName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [page, setPage] = useState<Page>('dashboard')
+  const [products, setProducts] = useState<Product[]>([])
+  const [members, setMembers] = useState<Member[]>([])
+  const [loadingData, setLoadingData] = useState(false)
+  const [search, setSearch] = useState('')
+  const [modal, setModal] = useState(false)
+  const [editing, setEditing] = useState<Product | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [formError, setFormError] = useState('')
+  const [productForm, setProductForm] = useState({ name: '', sku: '', category: '', price: '', cost: '', stock: '0' })
 
   useEffect(() => {
     if (!supabase) return
@@ -25,15 +52,29 @@ export default function App() {
     return () => data.subscription.unsubscribe()
   }, [])
 
-  useEffect(() => {
-    async function loadWorkspace() {
-      if (!supabase || !session?.user) { setWorkspace(null); return }
-      const { data } = await supabase.from('memberships').select('workspace:workspaces(id,name,slug)').eq('user_id', session.user.id).limit(1).maybeSingle()
-      const value = data?.workspace
-      if (value && !Array.isArray(value)) setWorkspace(value as Workspace)
-    }
-    void loadWorkspace()
+  const loadWorkspace = useCallback(async () => {
+    if (!supabase || !session?.user) { setWorkspace(null); return }
+    const { data, error } = await supabase.from('memberships').select('workspace:workspaces(id,name,slug)').eq('user_id', session.user.id).limit(1).maybeSingle()
+    if (error) { setNotice(error.message); return }
+    const value = data?.workspace
+    if (value && !Array.isArray(value)) setWorkspace(value as Workspace)
   }, [session])
+
+  const loadData = useCallback(async () => {
+    if (!supabase || !workspace) return
+    setLoadingData(true)
+    const [p, m] = await Promise.all([
+      supabase.from('products').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }),
+      supabase.from('memberships').select('id,role,user_id,created_at').eq('workspace_id', workspace.id).order('created_at')
+    ])
+    if (p.error) setNotice(p.error.message)
+    else setProducts((p.data || []) as Product[])
+    if (!m.error) setMembers((m.data || []) as Member[])
+    setLoadingData(false)
+  }, [workspace])
+
+  useEffect(() => { void loadWorkspace() }, [loadWorkspace])
+  useEffect(() => { void loadData() }, [loadData])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -41,10 +82,9 @@ export default function App() {
     setBusy(true); setNotice('')
     try {
       if (mode === 'register') {
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName, store_name: storeName } } })
+        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName, store_name: storeName }, emailRedirectTo: window.location.origin } })
         if (error) throw error
-        if (!data.session) setNotice('Pendaftaran diterima. Periksa email untuk konfirmasi, lalu masuk kembali.')
-        else setNotice('Akun berhasil dibuat. Workspace toko sedang disiapkan.')
+        setNotice(data.session ? 'Akun berhasil dibuat.' : 'Pendaftaran diterima. Periksa email untuk konfirmasi, lalu masuk kembali.')
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password })
         if (error) throw error
@@ -60,12 +100,51 @@ export default function App() {
     setNotice(error ? error.message : 'Tautan pemulihan password telah dikirim jika email terdaftar.')
     setBusy(false)
   }
+  async function signOut() { if (!supabase) return; await supabase.auth.signOut(); setWorkspace(null); setProducts([]) }
+  function openNewProduct() {
+    setEditing(null); setProductForm({ name: '', sku: '', category: '', price: '', cost: '', stock: '0' }); setFormError(''); setModal(true)
+  }
+  function openEditProduct(product: Product) {
+    setEditing(product); setProductForm({ name: product.name, sku: product.sku || '', category: product.category || '', price: String(product.price), cost: String(product.cost), stock: String(product.stock) }); setFormError(''); setModal(true)
+  }
+  async function saveProduct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !workspace) return
+    setSaving(true); setFormError('')
+    const payload = { workspace_id: workspace.id, name: productForm.name.trim(), sku: productForm.sku.trim() || null, category: productForm.category.trim() || null, price: Number(productForm.price), cost: Number(productForm.cost || 0), stock: Number(productForm.stock || 0), is_active: true }
+    if (!payload.name || payload.price < 0 || payload.cost < 0 || payload.stock < 0 || !Number.isFinite(payload.price)) { setFormError('Periksa nama, harga, modal, dan stok. Nilai tidak boleh negatif.'); setSaving(false); return }
+    const result = editing
+      ? await supabase.from('products').update(payload).eq('id', editing.id).eq('workspace_id', workspace.id)
+      : await supabase.from('products').insert(payload)
+    if (result.error) setFormError(result.error.message)
+    else { setModal(false); await loadData() }
+    setSaving(false)
+  }
+  async function deleteProduct(product: Product) {
+    if (!supabase || !workspace || !window.confirm('Hapus produk ' + product.name + '?')) return
+    const { error } = await supabase.from('products').delete().eq('id', product.id).eq('workspace_id', workspace.id)
+    if (error) setNotice(error.message); else await loadData()
+  }
 
-  async function signOut() { if (!supabase) return; await supabase.auth.signOut(); setWorkspace(null) }
+  const filteredProducts = useMemo(() => products.filter(p => [p.name, p.sku || '', p.category || ''].join(' ').toLowerCase().includes(search.toLowerCase())), [products, search])
+  const lowStock = products.filter(p => p.stock <= 5)
+  const inventoryValue = products.reduce((sum, p) => sum + p.cost * p.stock, 0)
+  const retailValue = products.reduce((sum, p) => sum + p.price * p.stock, 0)
 
-  if (session) return <main className="shell"><header className="top"><a className="brand" href="/"><span className="mark"><ShoppingBag size={21}/></span>MODUDECK <i>POS</i></a><button className="logout" onClick={signOut}><LogOut size={16}/> Keluar</button></header><section className="welcome"><div className="eyebrow"><Check size={14}/> LOGIN BERHASIL</div><h1>Selamat datang.</h1><p>Akun <b>{session.user.email}</b> sudah masuk ke MODUDECK POS.</p><div className="workspace-card"><Store/><div><small>WORKSPACE TOKO</small><strong>{workspace?.name ?? 'Workspace belum ditemukan'}</strong><span>{workspace ? 'Akun pemilik toko siap digunakan.' : 'Jika baru mendaftar, jalankan schema database dan pastikan konfirmasi email selesai.'}</span></div></div><p className="muted">Fondasi autentikasi aktif. Dashboard operasional akan dibangun pada tahap berikutnya.</p></section></main>
+  if (session) return <main className="app-shell">
+    <aside className="sidebar"><a className="side-brand" href="#"><span className="mark"><ShoppingBag size={20}/></span><span>MODUDECK <i>POS</i></span></a><div className="side-label">MENU UTAMA</div><nav>{nav.map(item => { const Icon = item.icon; return <button key={item.id} className={page === item.id ? 'nav-item selected' : 'nav-item'} onClick={() => { setPage(item.id); setSearch('') }}><Icon size={18}/>{item.label}{item.id === 'products' && <span className="nav-count">{products.length}</span>}</button> })}</nav><div className="side-bottom"><div className="store-mini"><Store size={17}/><span><b>{workspace?.name || 'Memuat toko...'}</b><small>Workspace toko</small></span></div><button className="nav-item" onClick={signOut}><LogOut size={18}/>Keluar</button></div></aside>
+    <div className="main-area"><header className="dash-top"><div><span className="mobile-brand"><ShoppingBag size={18}/> MODUDECK POS</span><small>WORKSPACE / {workspace?.name || 'TOKO'}</small></div><div className="top-actions"><span className="role-pill">OWNER</span><button className="avatar" title={session.user.email || 'Akun'}>{(session.user.email || 'U').slice(0,1).toUpperCase()}</button></div></header>
+      <main className="dash-content"><div className="page-heading"><div><div className="date-label">RUANG KERJA TOKO</div><h1>{page === 'dashboard' ? 'Dashboard' : nav.find(n => n.id === page)?.label}</h1><p>{page === 'dashboard' ? 'Pantau aktivitas dan kondisi tokomu hari ini.' : page === 'products' ? 'Atur katalog, harga, dan persediaan produk.' : page === 'cashier' ? 'Area transaksi penjualan.' : page === 'users' ? 'Kelola akses orang di dalam tokomu.' : page === 'reports' ? 'Ringkasan performa bisnis.' : 'Informasi dan preferensi tokomu.'}</p></div>{page === 'products' && <button className="primary-btn" onClick={openNewProduct}><Plus size={17}/> Tambah produk</button>}</div>
+      {notice && <div className="inline-notice"><AlertCircle size={16}/>{notice}<button onClick={() => setNotice('')}><X size={15}/></button></div>}
+      {page === 'dashboard' && <><div className="stats-grid"><article className="stat-card"><div className="stat-top"><span>Total produk</span><Package/></div><strong>{products.length}</strong><small>Produk terdaftar</small></article><article className="stat-card"><div className="stat-top"><span>Stok menipis</span><Boxes/></div><strong>{lowStock.length}</strong><small>Stok 5 atau kurang</small></article><article className="stat-card"><div className="stat-top"><span>Nilai modal stok</span><Wallet/></div><strong>{money(inventoryValue)}</strong><small>Estimasi nilai persediaan</small></article><article className="stat-card"><div className="stat-top"><span>Nilai jual stok</span><CircleDollarSign/></div><strong>{money(retailValue)}</strong><small>Potensi nilai penjualan</small></article></div><div className="content-grid"><section className="panel"><div className="panel-head"><div><h2>Produk terbaru</h2><p>Produk yang baru ditambahkan ke toko.</p></div><button className="text-btn" onClick={() => setPage('products')}>Lihat semua <ArrowRight size={14}/></button></div>{products.length === 0 ? <div className="empty-state"><Package size={28}/><b>Belum ada produk</b><span>Tambahkan produk pertama untuk mulai mengelola katalog.</span><button className="primary-btn" onClick={openNewProduct}><Plus size={16}/> Tambah produk</button></div> : <div className="table-wrap"><table><thead><tr><th>PRODUK</th><th>HARGA</th><th>STOK</th></tr></thead><tbody>{products.slice(0,5).map(p => <tr key={p.id}><td><b>{p.name}</b><small>{p.sku || p.category || 'Tanpa SKU'}</small></td><td>{money(p.price)}</td><td><span className={p.stock <= 5 ? 'stock low' : 'stock'}>{p.stock}</span></td></tr>)}</tbody></table></div>}</section><section className="panel"><div className="panel-head"><div><h2>Perlu diperhatikan</h2><p>Kondisi persediaan toko.</p></div><Activity size={19}/></div>{lowStock.length ? <div className="alert-list">{lowStock.slice(0,6).map(p => <div className="alert-row" key={p.id}><span className="alert-dot"/><span><b>{p.name}</b><small>Stok tersisa {p.stock}</small></span><button onClick={() => { setPage('products'); openEditProduct(p) }}>Atur</button></div>)}</div> : <div className="calm-state"><Check size={22}/><b>Stok aman</b><span>Belum ada produk dengan stok 5 atau kurang.</span></div>}<div className="quick-actions"><button onClick={openNewProduct}><Plus size={16}/>Tambah produk</button><button onClick={() => setPage('reports')}><BarChart3 size={16}/>Lihat laporan</button></div></section></div></>}
+      {page === 'products' && <section className="panel products-panel"><div className="panel-head"><div><h2>Daftar produk</h2><p>{products.length} produk dalam katalog tokomu.</p></div><div className="search-box"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama, SKU, kategori..."/></div></div>{loadingData ? <div className="empty-state">Memuat produk...</div> : filteredProducts.length === 0 ? <div className="empty-state"><Package size={28}/><b>{search ? 'Produk tidak ditemukan' : 'Katalog masih kosong'}</b><span>{search ? 'Coba kata pencarian lain.' : 'Tambahkan produk untuk mengisi katalog.'}</span>{!search && <button className="primary-btn" onClick={openNewProduct}><Plus size={16}/> Tambah produk</button>}</div> : <div className="table-wrap"><table><thead><tr><th>NAMA PRODUK</th><th>KATEGORI</th><th>HARGA JUAL</th><th>MODAL</th><th>STOK</th><th>AKSI</th></tr></thead><tbody>{filteredProducts.map(p => <tr key={p.id}><td><b>{p.name}</b><small>{p.sku || 'SKU belum diisi'}</small></td><td>{p.category || 'Umum'}</td><td>{money(p.price)}</td><td>{money(p.cost)}</td><td><span className={p.stock <= 5 ? 'stock low' : 'stock'}>{p.stock}</span></td><td><div className="row-actions"><button title="Edit" onClick={() => openEditProduct(p)}><Pencil size={15}/></button><button title="Hapus" onClick={() => deleteProduct(p)}><Trash2 size={15}/></button></div></td></tr>)}</tbody></table></div>}</section>}
+      {page === 'cashier' && <section className="panel coming-panel"><ShoppingCart size={32}/><h2>Kasir sedang disiapkan</h2><p>Modul transaksi akan terhubung dengan katalog produk, stok, diskon, pembayaran, dan struk.</p><span className="status-chip">TAHAP BERIKUTNYA</span></section>}
+      {page === 'users' && <section className="panel"><div className="panel-head"><div><h2>Anggota toko</h2><p>{members.length} akun terdaftar di workspace ini.</p></div></div><div className="table-wrap"><table><thead><tr><th>USER ID</th><th>PERAN</th><th>BERGABUNG</th></tr></thead><tbody>{members.map(m => <tr key={m.id}><td><b>{m.user_id === session.user.id ? 'Akun saya' : m.user_id.slice(0,8) + '…'}</b><small>{m.user_id}</small></td><td><span className="role-pill">{m.role.toUpperCase()}</span></td><td>{new Date(m.created_at).toLocaleDateString('id-ID')}</td></tr>)}</tbody></table></div><p className="hint">Undangan dan pengaturan hak akses anggota akan diaktifkan setelah modul keamanan pengguna selesai.</p></section>}
+      {page === 'reports' && <section className="panel coming-panel"><BarChart3 size={32}/><h2>Laporan penjualan</h2><p>Laporan omzet, laba, produk terlaris, dan rekap transaksi akan muncul setelah modul kasir aktif.</p><span className="status-chip">MENUNGGU DATA TRANSAKSI</span></section>}
+      {page === 'settings' && <section className="panel settings-panel"><div className="panel-head"><div><h2>Informasi toko</h2><p>Identitas workspace aktif.</p></div></div><div className="setting-row"><span>Nama toko</span><b>{workspace?.name || '-'}</b></div><div className="setting-row"><span>Slug workspace</span><b>{workspace?.slug || '-'}</b></div><div className="setting-row"><span>Email akun</span><b>{session.user.email}</b></div><div className="setting-row"><span>Peran akun</span><b>Owner</b></div></section>}
+      </main><footer className="dash-footer">© 2026 MODUDECK POS <span>Simple tools. Better business.</span></footer></main>
+    {modal && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setModal(false) }}><section className="product-modal"><div className="modal-head"><div><span className="date-label">{editing ? 'PERBARUI KATALOG' : 'KATALOG TOKO'}</span><h2>{editing ? 'Edit produk' : 'Tambah produk'}</h2></div><button className="icon-btn" onClick={() => setModal(false)}><X size={19}/></button></div><form onSubmit={saveProduct}><label>Nama produk<input required value={productForm.name} onChange={e => setProductForm({...productForm,name:e.target.value})} placeholder="Contoh: Kopi Susu"/></label><div className="form-two"><label>SKU / kode produk<input value={productForm.sku} onChange={e => setProductForm({...productForm,sku:e.target.value})} placeholder="Opsional"/></label><label>Kategori<input value={productForm.category} onChange={e => setProductForm({...productForm,category:e.target.value})} placeholder="Contoh: Minuman"/></label></div><div className="form-two"><label>Harga jual (Rp)<input required type="number" min="0" step="1" value={productForm.price} onChange={e => setProductForm({...productForm,price:e.target.value})} placeholder="0"/></label><label>Harga modal (Rp)<input type="number" min="0" step="1" value={productForm.cost} onChange={e => setProductForm({...productForm,cost:e.target.value})} placeholder="0"/></label></div><label>Stok awal<input type="number" min="0" step="1" value={productForm.stock} onChange={e => setProductForm({...productForm,stock:e.target.value})}/></label>{formError && <div className="form-error"><AlertCircle size={15}/>{formError}</div>}<div className="modal-actions"><button type="button" className="secondary-btn" onClick={() => setModal(false)}>Batal</button><button className="primary-btn" disabled={saving}>{saving ? 'Menyimpan...' : editing ? 'Simpan perubahan' : 'Simpan produk'}</button></div></form></section></div>}
+  </main>
 
-  return <main className="shell"><header className="top"><a className="brand" href="/"><span className="mark"><ShoppingBag size={21}/></span>MODUDECK <i>POS</i></a><span className="tag"><b/> SIMPLE POS FOR EVERY BUSINESS</span></header><section className="hero"><div className="intro"><div className="eyebrow"><Zap size={14}/> KASIR PRAKTIS, BISNIS LEBIH TERATUR</div><h1>Jalankan bisnis.<br/><em>Tanpa ribet.</em></h1><p>Kelola penjualan, produk, dan toko dalam satu tempat. Mulai sederhana, berkembang kapan saja.</p><div className="perks"><div><Store/><span><strong>Semua toko dalam satu akun</strong><small>Kelola bisnis dengan lebih mudah</small></span></div><div><BarChart3/><span><strong>Laporan lebih jelas</strong><small>Pantau perkembangan penjualan</small></span></div><div><LockKeyhole/><span><strong>Akses sesuai peran</strong><small>Owner, admin, dan kasir</small></span></div></div><small className="footnote">Dibuat untuk pelaku usaha Indonesia · Harga dalam Rupiah</small></div><div className="auth"><div className="authbrand"><span className="mark"><ShoppingBag size={18}/></span> MODUDECK POS</div><div className="kicker">{mode==='login'?'SELAMAT DATANG KEMBALI':'MULAI LANGKAH PERTAMA'}</div><h2>{mode==='login'?'Masuk ke akun':'Buat akun bisnis'}</h2><p className="sub">{mode==='login'?'Masuk dan lanjutkan mengelola bisnismu.':'Daftarkan akun untuk mulai mengelola tokomu.'}</p><div className="tabs"><button className={mode==='login'?'active':''} onClick={()=>{setMode('login');setNotice('')}}>Masuk</button><button className={mode==='register'?'active':''} onClick={()=>{setMode('register');setNotice('')}}>Daftar</button></div>
-  {!isSupabaseConfigured && <div className="setup"><AlertCircle size={17}/><span>Backend belum dikonfigurasi. Hubungkan project Supabase melalui environment variables sebelum login atau pendaftaran dapat digunakan.</span></div>}
-  <form onSubmit={submit}>{mode==='register'&&<label>Nama pemilik usaha<div className="input"><Store/><input required value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="Nama lengkap" autoComplete="name"/></div></label>}<label>Email<div className="input"><Mail/><input required type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="nama@email.com" autoComplete="email"/></div></label>{mode==='register'&&<label>Nama toko<div className="input"><ShoppingBag/><input required value={storeName} onChange={e=>setStoreName(e.target.value)} placeholder="Contoh: Toko Berkah"/></div></label>}<label>Password<div className="input"><LockKeyhole/><input required minLength={8} value={password} onChange={e=>setPassword(e.target.value)} type={show?'text':'password'} placeholder="Minimal 8 karakter"/><button type="button" className="eye" onClick={()=>setShow(!show)} aria-label="Tampilkan password">{show?<EyeOff/>:<Eye/>}</button></div></label>{mode==='login'&&<button type="button" className="forgot" onClick={resetPassword}>Lupa password?</button>}<button className="submit" disabled={!isSupabaseConfigured||busy}>{busy?'Memproses...':mode==='login'?'Masuk ke dashboard':'Buat akun'} <ArrowRight size={17}/></button>{notice&&<p className="notice" role="status">{notice}</p>}</form><div className="secure"><LockKeyhole size={13}/> Akses akun dilindungi Supabase Auth.</div></div><div className="under"><Check size={14}/> Praktis digunakan di HP maupun komputer</div></section><footer><span>© 2026 MODUDECK POS</span><span>Simple tools. Better business.</span></footer></main>
+  return <main className="shell"><header className="top"><a className="brand" href="/"><span className="mark"><ShoppingBag size={21}/></span>MODUDECK <i>POS</i></a><span className="tag"><b/> SIMPLE POS FOR EVERY BUSINESS</span></header><section className="hero"><div className="intro"><div className="eyebrow"><Zap size={14}/> KASIR PRAKTIS, BISNIS LEBIH TERATUR</div><h1>Jalankan bisnis.<br/><em>Tanpa ribet.</em></h1><p>Kelola penjualan, produk, dan toko dalam satu tempat. Mulai sederhana, berkembang kapan saja.</p><div className="perks"><div><Store/><span><strong>Semua toko dalam satu akun</strong><small>Kelola bisnis dengan lebih mudah</small></span></div><div><BarChart3/><span><strong>Laporan lebih jelas</strong><small>Pantau perkembangan penjualan</small></span></div><div><LockKeyhole/><span><strong>Akses sesuai peran</strong><small>Owner, admin, dan kasir</small></span></div></div><small className="footnote">Dibuat untuk pelaku usaha Indonesia · Harga dalam Rupiah</small></div><div className="auth"><div className="authbrand"><span className="mark"><ShoppingBag size={18}/></span> MODUDECK POS</div><div className="kicker">{mode==='login'?'SELAMAT DATANG KEMBALI':'MULAI LANGKAH PERTAMA'}</div><h2>{mode==='login'?'Masuk ke akun':'Buat akun bisnis'}</h2><p className="sub">{mode==='login'?'Masuk dan lanjutkan mengelola bisnismu.':'Daftarkan akun untuk mulai mengelola tokomu.'}</p><div className="tabs"><button className={mode==='login'?'active':''} onClick={()=>{setMode('login');setNotice('')}}>Masuk</button><button className={mode==='register'?'active':''} onClick={()=>{setMode('register');setNotice('')}}>Daftar</button></div>{!isSupabaseConfigured && <div className="setup"><AlertCircle size={17}/><span>Backend belum dikonfigurasi. Hubungkan project Supabase melalui environment variables sebelum login atau pendaftaran dapat digunakan.</span></div>}<form onSubmit={submit}>{mode==='register'&&<label>Nama pemilik usaha<div className="input"><Store/><input required value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="Nama lengkap" autoComplete="name"/></div></label>}<label>Email<div className="input"><Mail/><input required type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="nama@email.com" autoComplete="email"/></div></label>{mode==='register'&&<label>Nama toko<div className="input"><ShoppingBag/><input required value={storeName} onChange={e=>setStoreName(e.target.value)} placeholder="Contoh: Toko Berkah"/></div></label>}<label>Password<div className="input"><LockKeyhole/><input required minLength={8} value={password} onChange={e=>setPassword(e.target.value)} type={show?'text':'password'} placeholder="Minimal 8 karakter"/><button type="button" className="eye" onClick={()=>setShow(!show)} aria-label="Tampilkan password">{show?<EyeOff/>:<Eye/>}</button></div></label>{mode==='login'&&<button type="button" className="forgot" onClick={resetPassword}>Lupa password?</button>}<button className="submit" disabled={!isSupabaseConfigured||busy}>{busy?'Memproses...':mode==='login'?'Masuk ke dashboard':'Buat akun'} <ArrowRight size={17}/></button>{notice&&<p className="notice" role="status">{notice}</p>}</form><div className="secure"><LockKeyhole size={13}/> Akses akun dilindungi Supabase Auth.</div></div><div className="under"><Check size={14}/> Praktis digunakan di HP maupun komputer</div></section><footer><span>© 2026 MODUDECK POS</span><span>Simple tools. Better business.</span></footer></main>
 }
