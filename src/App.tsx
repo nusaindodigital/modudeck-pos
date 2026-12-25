@@ -243,7 +243,8 @@ export default function App() {
       p_items: cart.map(line => ({ product_id: line.product.id, quantity: line.quantity })),
       p_discount: discountValue,
       p_payment_method: paymentMethod,
-      p_paid_amount: receivedValue
+      p_paid_amount: receivedValue,
+      p_shift_id: activeShift?.id ?? null
     })
     if (error) setNotice(error.message)
     else {
