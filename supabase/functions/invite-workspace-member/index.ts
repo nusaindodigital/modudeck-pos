@@ -38,7 +38,7 @@ Deno.serve(async (req: Request) => {
   if (userError || !userData.user) return respond({ error: "Sesi login tidak valid." }, 401)
   const callerId = userData.user.id
 
-  let body: { workspace_id?: string; email?: string; full_name?: string; role?: string }
+  let body: { action?: string; workspace_id?: string; email?: string; full_name?: string; role?: string; password?: string }
   try {
     body = await req.json()
   } catch {
@@ -71,6 +71,47 @@ Deno.serve(async (req: Request) => {
   if (callerMembership.role === "admin" && role === "admin") {
     return respond({ error: "Admin hanya dapat mengundang Kasir atau Gudang. Penunjukan Admin hanya dapat dilakukan Owner." }, 403)
   }
+
+  const action = body.action ?? "invite"
+
+  if (action === "create") {
+    if (callerMembership.role !== "owner") {
+      return respond({ error: "Hanya Owner yang dapat membuat akun langsung." }, 403)
+    }
+    const password = body.password ?? ""
+    if (password.length < 12) {
+      return respond({ error: "Password awal minimal 12 karakter." }, 400)
+    }
+
+    const { data: created, error: createError } = await adminClient.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name: fullName },
+    })
+    if (createError || !created.user) {
+      return respond({ error: createError?.message ?? "Akun gagal dibuat." }, 400)
+    }
+
+    const { error: membershipInsertError } = await callerClient.from("memberships").insert({
+      workspace_id: workspaceId,
+      user_id: created.user.id,
+      role,
+    })
+    if (membershipInsertError) {
+      await adminClient.auth.admin.deleteUser(created.user.id)
+      return respond({ error: "Akun tidak jadi dibuat karena keanggotaan workspace gagal disimpan. Perubahan akun sudah dibatalkan.", detail: membershipInsertError.message }, 500)
+    }
+
+    return respond({
+      success: true,
+      created_email: email,
+      role,
+      message: "Akun berhasil dibuat dan dapat langsung login menggunakan email serta password awal.",
+    })
+  }
+
+  if (action !== "invite") return respond({ error: "Jenis proses tidak dikenal." }, 400)
 
   const { data: existingUsers, error: listError } = await adminClient.auth.admin.listUsers({
     page: 1,
