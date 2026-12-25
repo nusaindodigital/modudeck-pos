@@ -147,6 +147,7 @@ export default function App() {
     event.preventDefault()
     if (!supabase || !workspace || !session) return
     const amount = Number(expenseForm.amount)
+    if (expenseForm.payment_method === 'cash' && !activeShift) { setNotice('Buka shift kasir terlebih dahulu untuk mencatat pengeluaran tunai.'); setPage('shifts'); return }
     if (!expenseForm.description.trim() || !Number.isFinite(amount) || amount <= 0) { setNotice('Isi keterangan dan nominal pengeluaran yang valid.'); return }
     setExpenseSaving(true); setNotice('')
     const { error } = await supabase.from('expenses').insert({
@@ -235,6 +236,7 @@ export default function App() {
   }
   async function completeCheckout() {
     if (!supabase || !workspace || cart.length === 0 || checkoutBusy) return
+    if (!activeShift) { setNotice('Buka shift kasir terlebih dahulu sebelum menerima pembayaran.'); setPage('shifts'); return }
     if (discountValue > cartSubtotal) { setNotice('Diskon tidak boleh melebihi subtotal.'); return }
     if (paymentMethod === 'cash' && receivedValue < cartTotal) { setNotice('Uang pembayaran masih kurang.'); return }
     setCheckoutBusy(true); setNotice('')
@@ -246,19 +248,6 @@ export default function App() {
       p_paid_amount: receivedValue,
       p_shift_id: activeShift?.id ?? null
     })
-    // Keep the currently deployed POS usable while migration 005 is pending
-    // or while PostgREST is refreshing its schema cache.
-    if (error?.code === 'PGRST202') {
-      const legacyResult = await supabase.rpc('create_pos_sale', {
-        p_workspace_id: workspace.id,
-        p_items: cart.map(line => ({ product_id: line.product.id, quantity: line.quantity })),
-        p_discount: discountValue,
-        p_payment_method: paymentMethod,
-        p_paid_amount: receivedValue
-      })
-      data = legacyResult.data
-      error = legacyResult.error
-    }
     if (error) setNotice(error.message)
     else {
       setReceipt(data as typeof receipt)
