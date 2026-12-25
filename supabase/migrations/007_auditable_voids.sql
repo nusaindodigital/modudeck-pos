@@ -219,9 +219,16 @@ begin
       select sum(s.paid_amount - s.change_amount)
       from public.sales s
       where s.workspace_id = shift_row.workspace_id
-        and s.shift_id = shift_row.id
         and s.payment_method = 'cash'
         and s.status = 'completed'
+        and (
+          s.shift_id = shift_row.id
+          or (
+            s.shift_id is null
+            and s.created_at >= shift_row.opened_at
+            and s.created_at <= now()
+          )
+        )
     ), 0)
     - coalesce((
       select sum(e.amount)
