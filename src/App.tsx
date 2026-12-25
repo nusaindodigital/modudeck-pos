@@ -213,8 +213,8 @@ export default function App() {
         const cost = saleItems.filter(item => item.sale_id === sale.id).reduce((sum, item) => sum + Number(item.unit_cost) * Number(item.quantity), 0)
         return [sale.invoice_no, new Date(sale.created_at).toLocaleString('id-ID'), sale.payment_method, sale.subtotal, sale.discount, sale.total, cost, Number(sale.total) - cost]
       })]
-    const csv = rows.map(row => row.map(value => '"' + String(value ?? '').replace(/"/g, '""') + '"').join(',')).join('\\r\\n')
-    const blob = new Blob(['\\ufeff' + csv], { type: 'text/csv;charset=utf-8;' })
+    const csv = rows.map(row => row.map(value => '"' + String(value ?? '').replace(/"/g, '""') + '"').join(',')).join('\r\n')
+    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url; anchor.download = 'modudeck-laporan-' + reportStart + '-sd-' + reportEnd + '.csv'
