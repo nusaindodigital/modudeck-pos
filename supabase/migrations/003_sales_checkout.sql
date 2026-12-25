@@ -81,6 +81,12 @@ begin
   if p_payment_method not in ('cash','qris','transfer','debit') then
     raise exception 'Metode pembayaran tidak dikenal.';
   end if;
+  if exists (
+    select 1 from jsonb_array_elements(p_items) as entry(value)
+    group by entry.value->>'product_id' having count(*) > 1
+  ) then
+    raise exception 'Produk yang sama tidak boleh muncul lebih dari sekali di keranjang.';
+  end if;
   if discount_value < 0 then raise exception 'Diskon tidak valid.'; end if;
 
   -- Lock products in a stable order to avoid overselling under concurrent checkout.
