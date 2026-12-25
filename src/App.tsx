@@ -277,7 +277,7 @@ export default function App() {
     if (accountMode === 'create' && currentRole !== 'owner') { setNotice('Hanya Owner yang dapat membuat akun langsung.'); return }
     if (accountMode === 'create' && initialPassword.length < 12) { setNotice('Password awal minimal 12 karakter.'); return }
     const normalizedEmail = inviteEmail.trim().toLowerCase()
-    if (!normalizedEmail || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       setNotice('Masukkan alamat email yang valid.')
       return
     }
