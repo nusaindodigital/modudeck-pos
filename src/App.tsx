@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
-  Activity, ArrowDownRight, ArrowRight, BarChart3, Bell, Boxes, Check, ChevronDown,
+  Activity, ArrowDownRight, ArrowRight, BarChart3, Bell, Boxes, Check, ChevronDown, Clock, ReceiptText,
   CircleDollarSign, ClipboardList, Eye, EyeOff, Home, LayoutDashboard, LockKeyhole,
   LogOut, Mail, Menu, Package, Plus, Search, Settings, ShoppingBag, ShoppingCart,
   Store, Trash2, TrendingUp, Users, Wallet, X, Zap, Pencil, AlertCircle
@@ -10,12 +10,14 @@ import {
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 type Mode = 'login' | 'register'
-type Page = 'dashboard' | 'products' | 'cashier' | 'users' | 'reports' | 'settings'
+type Page = 'dashboard' | 'products' | 'cashier' | 'users' | 'reports' | 'shifts' | 'expenses' | 'settings'
 type Workspace = { id: string; name: string; slug: string }
 type Product = { id: string; workspace_id: string; name: string; sku: string | null; category: string | null; price: number; cost: number; stock: number; is_active: boolean; created_at: string }
 type Member = { id: string; role: string; user_id: string; created_at: string }
 type Sale = { id: string; invoice_no: string; subtotal: number; discount: number; total: number; payment_method: string; paid_amount: number; change_amount: number; created_at: string }
 type SaleItem = { sale_id: string; product_name: string; quantity: number; unit_price: number; unit_cost: number; line_total: number }
+type Shift = { id: string; opened_at: string; opening_cash: number; status: 'open'|'closed'; closed_at: string|null; counted_cash: number|null; expected_cash: number|null; cash_difference: number|null }
+type Expense = { id: string; category: string; description: string; amount: number; payment_method: string; expense_date: string; created_at: string; shift_id: string|null }
 const localDateValue = (date: Date) => { const year = date.getFullYear(); const month = String(date.getMonth() + 1).padStart(2, '0'); const day = String(date.getDate()).padStart(2, '0'); return `${year}-${month}-${day}` }
 const monthStartValue = () => { const now = new Date(); return localDateValue(new Date(now.getFullYear(), now.getMonth(), 1)) }
 const money = (n: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n || 0)
@@ -25,6 +27,8 @@ const nav = [
   { id: 'products' as Page, label: 'Produk', icon: Package },
   { id: 'users' as Page, label: 'Pengguna', icon: Users },
   { id: 'reports' as Page, label: 'Laporan', icon: BarChart3 },
+  { id: 'shifts' as Page, label: 'Shift kasir', icon: Clock },
+  { id: 'expenses' as Page, label: 'Pengeluaran', icon: ReceiptText },
   { id: 'settings' as Page, label: 'Pengaturan', icon: Settings },
 ]
 export default function App() {
@@ -43,6 +47,14 @@ export default function App() {
   const [members, setMembers] = useState<Member[]>([])
   const [sales, setSales] = useState<Sale[]>([])
   const [saleItems, setSaleItems] = useState<SaleItem[]>([])
+  const [activeShift, setActiveShift] = useState<Shift | null>(null)
+  const [shifts, setShifts] = useState<Shift[]>([])
+  const [expenses, setExpenses] = useState<Expense[]>([])
+  const [openingCash, setOpeningCash] = useState('0')
+  const [countedCash, setCountedCash] = useState('')
+  const [closingNote, setClosingNote] = useState('')
+  const [expenseForm, setExpenseForm] = useState({ category: 'Operasional', description: '', amount: '', payment_method: 'cash' })
+  const [expenseSaving, setExpenseSaving] = useState(false)
   const [reportStart, setReportStart] = useState(monthStartValue)
   const [reportEnd, setReportEnd] = useState(() => localDateValue(new Date()))
   const [loadingData, setLoadingData] = useState(false)
@@ -80,14 +92,20 @@ export default function App() {
     const endExclusive = new Date(reportEnd + 'T00:00:00')
     endExclusive.setDate(endExclusive.getDate() + 1)
     let salesQuery = supabase.from('sales').select('id,invoice_no,subtotal,discount,total,payment_method,paid_amount,change_amount,created_at').eq('workspace_id', workspace.id).gte('created_at', new Date(reportStart + 'T00:00:00').toISOString()).lt('created_at', endExclusive.toISOString()).order('created_at', { ascending: false }).limit(5000)
-    const [p, m, s] = await Promise.all([
+    const [p, m, s, active, shiftRows, expenseRows] = await Promise.all([
       supabase.from('products').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }),
       supabase.from('memberships').select('id,role,user_id,created_at').eq('workspace_id', workspace.id).order('created_at'),
-      salesQuery
+      salesQuery,
+      supabase.from('cash_shifts').select('id,opened_at,opening_cash,status,closed_at,counted_cash,expected_cash,cash_difference').eq('workspace_id', workspace.id).eq('status','open').maybeSingle(),
+      supabase.from('cash_shifts').select('id,opened_at,opening_cash,status,closed_at,counted_cash,expected_cash,cash_difference').eq('workspace_id', workspace.id).order('opened_at',{ascending:false}).limit(50),
+      supabase.from('expenses').select('id,category,description,amount,payment_method,expense_date,created_at,shift_id').eq('workspace_id', workspace.id).gte('expense_date',reportStart).lte('expense_date',reportEnd).order('expense_date',{ascending:false}).limit(5000)
     ])
     if (p.error) setNotice(p.error.message)
     else setProducts((p.data || []) as Product[])
     if (!m.error) setMembers((m.data || []) as Member[])
+    if (!active.error) setActiveShift((active.data || null) as Shift | null); else if (active.error.code !== '42P01') setNotice(active.error.message)
+    if (!shiftRows.error) setShifts((shiftRows.data || []) as Shift[]); else if (shiftRows.error.code !== '42P01') setNotice(shiftRows.error.message)
+    if (!expenseRows.error) setExpenses((expenseRows.data || []) as Expense[]); else if (expenseRows.error.code !== '42P01') setNotice(expenseRows.error.message)
     if (!s.error) {
       const rows = (s.data || []) as Sale[]
       setSales(rows)
@@ -102,6 +120,49 @@ export default function App() {
 
   useEffect(() => { void loadWorkspace() }, [loadWorkspace])
   useEffect(() => { void loadData() }, [loadData])
+
+  async function openShift() {
+    if (!supabase || !workspace || activeShift) return
+    const amount = Number(openingCash || 0)
+    if (!Number.isFinite(amount) || amount < 0) { setNotice('Modal awal tidak valid.'); return }
+    setSaving(true); setNotice('')
+    const { error } = await supabase.from('cash_shifts').insert({ workspace_id: workspace.id, opened_by: session?.user.id, opening_cash: amount })
+    if (error) setNotice(error.message); else { setOpeningCash('0'); await loadData(); setNotice('Shift kasir berhasil dibuka.') }
+    setSaving(false)
+  }
+  async function closeShift() {
+    if (!supabase || !activeShift) return
+    if (countedCash.trim() === '' || !Number.isFinite(Number(countedCash)) || Number(countedCash) < 0) { setNotice('Masukkan jumlah uang fisik saat tutup shift.'); return }
+    setSaving(true); setNotice('')
+    const { data, error } = await supabase.rpc('close_cash_shift', { p_shift_id: activeShift.id, p_counted_cash: Number(countedCash), p_note: closingNote })
+    if (error) setNotice(error.message)
+    else {
+      const result = data as { expected_cash: number; counted_cash: number; cash_difference: number }
+      setNotice('Shift ditutup. Kas seharusnya ' + money(result.expected_cash) + ', uang fisik ' + money(result.counted_cash) + ', selisih ' + money(result.cash_difference) + '.')
+      setCountedCash(''); setClosingNote(''); await loadData()
+    }
+    setSaving(false)
+  }
+  async function addExpense(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !workspace || !session) return
+    const amount = Number(expenseForm.amount)
+    if (!expenseForm.description.trim() || !Number.isFinite(amount) || amount <= 0) { setNotice('Isi keterangan dan nominal pengeluaran yang valid.'); return }
+    setExpenseSaving(true); setNotice('')
+    const { error } = await supabase.from('expenses').insert({
+      workspace_id: workspace.id, shift_id: activeShift?.id || null, created_by: session.user.id,
+      category: expenseForm.category, description: expenseForm.description.trim(), amount,
+      payment_method: expenseForm.payment_method, expense_date: localDateValue(new Date())
+    })
+    if (error) setNotice(error.message)
+    else { setExpenseForm({ category:'Operasional',description:'',amount:'',payment_method:'cash' }); await loadData(); setNotice('Pengeluaran berhasil dicatat.') }
+    setExpenseSaving(false)
+  }
+  async function deleteExpense(expense: Expense) {
+    if (!supabase || !window.confirm('Hapus catatan pengeluaran ' + expense.description + '?')) return
+    const { error } = await supabase.from('expenses').delete().eq('id',expense.id)
+    if (error) setNotice(error.message); else await loadData()
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -239,6 +300,8 @@ export default function App() {
       </section>}
       {page === 'users' && <section className="panel"><div className="panel-head"><div><h2>Anggota toko</h2><p>{members.length} akun terdaftar di workspace ini.</p></div></div><div className="table-wrap"><table><thead><tr><th>USER ID</th><th>PERAN</th><th>BERGABUNG</th></tr></thead><tbody>{members.map(m => <tr key={m.id}><td><b>{m.user_id === session.user.id ? 'Akun saya' : m.user_id.slice(0,8) + '…'}</b><small>{m.user_id}</small></td><td><span className="role-pill">{m.role.toUpperCase()}</span></td><td>{new Date(m.created_at).toLocaleDateString('id-ID')}</td></tr>)}</tbody></table></div><p className="hint">Undangan dan pengaturan hak akses anggota akan diaktifkan setelah modul keamanan pengguna selesai.</p></section>}
       {page === 'reports' && <><section className="panel report-filter-panel"><div className="panel-head"><div><h2>Periode laporan</h2><p>Pilih tanggal untuk melihat omzet dan laba kotor.</p></div><button className="text-btn" onClick={exportReportCsv} disabled={loadingData || sales.length === 0}><ClipboardList size={15}/> Ekspor CSV</button></div><div style={{display:'flex',gap:12,alignItems:'end',flexWrap:'wrap'}}><label style={{display:'grid',gap:6,fontSize:12,color:'var(--muted,#64748b)'}}>Dari tanggal<input type="date" value={reportStart} max={reportEnd} onChange={e => setReportStart(e.target.value)} style={{padding:'10px 12px',border:'1px solid #dbe2e8',borderRadius:10,background:'#fff',color:'#17212b'}}/></label><label style={{display:'grid',gap:6,fontSize:12,color:'var(--muted,#64748b)'}}>Sampai tanggal<input type="date" value={reportEnd} min={reportStart} max={localDateValue(new Date())} onChange={e => setReportEnd(e.target.value)} style={{padding:'10px 12px',border:'1px solid #dbe2e8',borderRadius:10,background:'#fff',color:'#17212b'}}/></label><button className="secondary-btn" onClick={() => { setReportStart(monthStartValue()); setReportEnd(localDateValue(new Date())) }}>Bulan ini</button><button className="secondary-btn" onClick={() => { const end = new Date(); const start = new Date(); start.setDate(start.getDate()-6); setReportStart(localDateValue(start)); setReportEnd(localDateValue(end)) }}>7 hari</button><button className="secondary-btn" onClick={() => { setReportStart(localDateValue(new Date())); setReportEnd(localDateValue(new Date())) }}>Hari ini</button></div></section><div className="stats-grid report-stats"><article className="stat-card"><div className="stat-top"><span>Total transaksi</span><ClipboardList/></div><strong>{sales.length}</strong><small>Dalam periode terpilih</small></article><article className="stat-card"><div className="stat-top"><span>Omzet bersih</span><Wallet/></div><strong>{money(reportRevenue)}</strong><small>Setelah diskon transaksi</small></article><article className="stat-card"><div className="stat-top"><span>Modal barang terjual</span><Boxes/></div><strong>{money(reportCost)}</strong><small>Berdasarkan harga modal produk</small></article><article className="stat-card"><div className="stat-top"><span>Laba kotor</span><TrendingUp/></div><strong>{money(reportProfit)}</strong><small>Margin {reportMargin.toFixed(1)}%</small></article></div><section className="panel products-panel"><div className="panel-head"><div><h2>Produk terlaris</h2><p>Urutan berdasarkan jumlah unit terjual.</p></div></div>{bestSellers.length === 0 ? <div className="empty-state"><Boxes size={26}/><b>Belum ada data produk terjual</b><span>Data akan muncul setelah ada transaksi dalam periode ini.</span></div> : <div className="table-wrap"><table><thead><tr><th>PRODUK</th><th>UNIT TERJUAL</th><th>NILAI PENJUALAN</th></tr></thead><tbody>{bestSellers.map(item => <tr key={item.name}><td><b>{item.name}</b></td><td>{item.quantity}</td><td>{money(item.revenue)}</td></tr>)}</tbody></table></div>}</section><section className="panel products-panel"><div className="panel-head"><div><h2>Riwayat transaksi</h2><p>{sales.length} transaksi pada periode terpilih.</p></div><button className="text-btn" onClick={() => void loadData()}><Activity size={14}/> Segarkan</button></div>{loadingData ? <div className="empty-state">Memuat laporan...</div> : sales.length === 0 ? <div className="empty-state"><ClipboardList size={28}/><b>Belum ada transaksi</b><span>Belum ada transaksi pada rentang tanggal ini.</span></div> : <div className="table-wrap"><table><thead><tr><th>NO. STRUK</th><th>WAKTU</th><th>PEMBAYARAN</th><th>TOTAL</th><th>STATUS</th></tr></thead><tbody>{sales.map(s => <tr key={s.id}><td><b>{s.invoice_no}</b></td><td>{new Date(s.created_at).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'})}</td><td>{({cash:'Tunai',qris:'QRIS',transfer:'Transfer',debit:'Kartu debit'} as Record<string,string>)[s.payment_method] || s.payment_method}</td><td><b>{money(Number(s.total))}</b></td><td><span className="stock">Berhasil</span></td></tr>)}</tbody></table></div>}</section></>}
+      {page === 'shifts' && <><section className="panel products-panel"><div className="panel-head"><div><h2>Shift kasir</h2><p>Catat modal awal dan cocokkan uang tunai saat tutup shift.</p></div><span className={activeShift ? 'stock' : 'role-pill'}>{activeShift ? 'SHIFT BERJALAN' : 'BELUM ADA SHIFT'}</span></div>{activeShift ? <><div className="stats-grid report-stats"><article className="stat-card"><div className="stat-top"><span>Modal awal</span><Wallet/></div><strong>{money(Number(activeShift.opening_cash))}</strong><small>Uang kas saat mulai</small></article><article className="stat-card"><div className="stat-top"><span>Mulai</span><Clock/></div><strong>{new Date(activeShift.opened_at).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})}</strong><small>{new Date(activeShift.opened_at).toLocaleDateString('id-ID')}</small></article></div><form className="shift-close-form" onSubmit={e => {e.preventDefault();void closeShift()}}><h3>Tutup shift</h3><p>Hitung uang tunai di laci, lalu masukkan jumlah fisiknya.</p><label>Uang fisik saat tutup (Rp)<input type="number" min="0" step="1" required value={countedCash} onChange={e => setCountedCash(e.target.value)} placeholder="Contoh: 250000"/></label><label>Catatan (opsional)<input value={closingNote} onChange={e => setClosingNote(e.target.value)} placeholder="Catatan pergantian shift"/></label><button className="primary-btn" disabled={saving}>{saving ? 'Memproses...' : 'Tutup dan hitung selisih kas'}</button></form></> : <form className="shift-close-form" onSubmit={e => {e.preventDefault();void openShift()}}><h3>Buka shift baru</h3><p>Masukkan uang modal awal yang tersedia di laci kasir.</p><label>Modal awal (Rp)<input type="number" min="0" step="1" value={openingCash} onChange={e => setOpeningCash(e.target.value)}/></label><button className="primary-btn" disabled={saving}>{saving ? 'Memproses...' : 'Buka shift kasir'}</button></form>}</section><section className="panel products-panel"><div className="panel-head"><div><h2>Riwayat shift</h2><p>50 shift terakhir.</p></div></div>{shifts.length === 0 ? <div className="empty-state">Belum ada riwayat shift.</div> : <div className="table-wrap"><table><thead><tr><th>MULAI</th><th>MODAL AWAL</th><th>STATUS</th><th>UANG FISIK</th><th>SELISIH</th></tr></thead><tbody>{shifts.map(shift => <tr key={shift.id}><td>{new Date(shift.opened_at).toLocaleString('id-ID')}</td><td>{money(Number(shift.opening_cash))}</td><td><span className={shift.status==='open'?'stock':'role-pill'}>{shift.status==='open'?'Berjalan':'Ditutup'}</span></td><td>{shift.counted_cash===null?'-':money(Number(shift.counted_cash))}</td><td>{shift.cash_difference===null?'-':money(Number(shift.cash_difference))}</td></tr>)}</tbody></table></div>}</section></>}
+      {page === 'expenses' && <><section className="panel products-panel"><div className="panel-head"><div><h2>Catat pengeluaran</h2><p>Masukkan biaya operasional toko agar laba bersih lebih akurat.</p></div></div><form className="expense-form" onSubmit={addExpense}><label>Kategori<select value={expenseForm.category} onChange={e=>setExpenseForm({...expenseForm,category:e.target.value})}><option>Operasional</option><option>Belanja stok</option><option>Listrik dan air</option><option>Transportasi</option><option>Gaji</option><option>Sewa</option><option>Lainnya</option></select></label><label>Keterangan<input required value={expenseForm.description} onChange={e=>setExpenseForm({...expenseForm,description:e.target.value})} placeholder="Contoh: Beli kantong plastik"/></label><label>Nominal (Rp)<input required type="number" min="1" step="1" value={expenseForm.amount} onChange={e=>setExpenseForm({...expenseForm,amount:e.target.value})} placeholder="0"/></label><label>Metode pembayaran<select value={expenseForm.payment_method} onChange={e=>setExpenseForm({...expenseForm,payment_method:e.target.value})}><option value="cash">Tunai</option><option value="qris">QRIS</option><option value="transfer">Transfer</option><option value="debit">Kartu debit</option></select></label><button className="primary-btn" disabled={expenseSaving}>{expenseSaving?'Menyimpan...':'Simpan pengeluaran'}</button></form></section><section className="panel products-panel"><div className="panel-head"><div><h2>Riwayat pengeluaran</h2><p>{expenses.length} catatan dalam periode laporan terpilih.</p></div><b>{money(expenses.reduce((sum,e)=>sum+Number(e.amount),0))}</b></div>{expenses.length===0?<div className="empty-state"><ReceiptText size={26}/><b>Belum ada pengeluaran</b><span>Catatan pengeluaran akan muncul di sini.</span></div>:<div className="table-wrap"><table><thead><tr><th>TANGGAL</th><th>KATEGORI</th><th>KETERANGAN</th><th>PEMBAYARAN</th><th>NOMINAL</th><th>AKSI</th></tr></thead><tbody>{expenses.map(expense=><tr key={expense.id}><td>{new Date(expense.expense_date+'T00:00:00').toLocaleDateString('id-ID')}</td><td>{expense.category}</td><td>{expense.description}</td><td>{({cash:'Tunai',qris:'QRIS',transfer:'Transfer',debit:'Kartu debit'} as Record<string,string>)[expense.payment_method]||expense.payment_method}</td><td><b>{money(Number(expense.amount))}</b></td><td><button className="icon-btn danger" onClick={()=>void deleteExpense(expense)} title="Hapus pengeluaran"><Trash2 size={14}/></button></td></tr>)}</tbody></table></div>}</section></>}
       {page === 'settings' && <section className="panel settings-panel"><div className="panel-head"><div><h2>Informasi toko</h2><p>Identitas workspace aktif.</p></div></div><div className="setting-row"><span>Nama toko</span><b>{workspace?.name || '-'}</b></div><div className="setting-row"><span>Slug workspace</span><b>{workspace?.slug || '-'}</b></div><div className="setting-row"><span>Email akun</span><b>{session.user.email}</b></div><div className="setting-row"><span>Peran akun</span><b>Owner</b></div></section>}
       </main><footer className="dash-footer">© 2026 MODUDECK POS <span>Simple tools. Better business.</span></footer></div>
     {receipt && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setReceipt(null) }}><section className="receipt-modal"><div className="receipt-mark"><Check size={23}/></div><h2>Transaksi berhasil</h2><p className="receipt-subtitle">Pembayaran telah tersimpan dan stok diperbarui.</p><div className="receipt-paper"><div className="receipt-title">MODUDECK POS</div><div className="receipt-number">{receipt.invoice_no}</div><div className="receipt-rule"/><div><span>Subtotal</span><b>{money(receipt.subtotal)}</b></div><div><span>Diskon</span><b>{money(receipt.discount)}</b></div><div className="receipt-total"><span>TOTAL</span><b>{money(receipt.total)}</b></div><div><span>Pembayaran</span><b>{receipt.payment_method.toUpperCase()}</b></div><div><span>Diterima</span><b>{money(receipt.paid_amount)}</b></div><div><span>Kembalian</span><b>{money(receipt.change_amount)}</b></div><div className="receipt-rule"/><small>Terima kasih telah berbelanja.</small></div><div className="modal-actions"><button className="secondary-btn" onClick={() => setReceipt(null)}>Tutup</button><button className="primary-btn" onClick={() => window.print()}>Cetak struk</button></div></section></div>}
