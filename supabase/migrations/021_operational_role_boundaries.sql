@@ -5,6 +5,7 @@
 begin;
 
 drop policy if exists "Members can open workspace shifts" on public.cash_shifts;
+drop policy if exists "Authorized operators can open workspace shifts" on public.cash_shifts;
 create policy "Authorized operators can open workspace shifts"
   on public.cash_shifts
   for insert to authenticated
@@ -19,6 +20,7 @@ create policy "Authorized operators can open workspace shifts"
   );
 
 drop policy if exists "Members can add workspace expenses" on public.expenses;
+drop policy if exists "Authorized operators can add workspace expenses" on public.expenses;
 create policy "Authorized operators can add workspace expenses"
   on public.expenses
   for insert to authenticated
