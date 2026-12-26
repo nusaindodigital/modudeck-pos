@@ -44,7 +44,7 @@ Deno.serve(async (req: Request) => {
 
   // Service-role writes do not carry auth.uid() into PostgreSQL triggers.
   // Record the verified caller explicitly for membership changes.
-  const recordMembershipAudit = async (membership: { id: string; workspace_id: string; user_id: string; role: string; created_at: string }) => {
+  const recordMembershipAudit = async (membership: { id: string; workspace_id: string; user_id: string; role: string; created_at: string }) => {\n    const { data: actorProfile } = await adminClient.from("profiles").select("full_name").eq("id", callerId).maybeSingle()
     const { error } = await adminClient.from("activity_audit_log").insert({
       workspace_id: membership.workspace_id,
       table_name: "memberships",
@@ -108,6 +108,68 @@ Deno.serve(async (req: Request) => {
   }
 
   const action = body.action ?? "invite"
+
+  if (action === "update_member") {
+    if (callerMembership.role !== "owner") {
+      return respond({ error: "Hanya Owner yang dapat mengubah profil dan role anggota." }, 403)
+    }
+    const targetUserId = body.user_id?.trim()
+    const nextName = body.full_name?.trim() ?? ""
+    const nextRole = body.role
+    if (!targetUserId || !nextName || nextName.length > 120) {
+      return respond({ error: "User ID dan nama lengkap wajib diisi (maksimal 120 karakter)." }, 400)
+    }
+    if (!["admin", "cashier", "warehouse"].includes(nextRole ?? "")) {
+      return respond({ error: "Role anggota tidak valid. Role Owner tidak dapat diberikan melalui fitur ini." }, 400)
+    }
+    const { data: targetMembership, error: targetError } = await adminClient
+      .from("memberships")
+      .select("id,workspace_id,user_id,role,created_at")
+      .eq("workspace_id", workspaceId)
+      .eq("user_id", targetUserId)
+      .maybeSingle()
+    if (targetError) return respond({ error: "Gagal memeriksa anggota.", detail: targetError.message }, 500)
+    if (!targetMembership) return respond({ error: "Anggota tidak ditemukan pada workspace ini." }, 404)
+    if (targetMembership.role === "owner" || targetUserId === callerId) {
+      return respond({ error: "Akun Owner tidak dapat diubah melalui menu anggota." }, 403)
+    }
+    const { data: actorProfile } = await adminClient.from("profiles").select("full_name").eq("id", callerId).maybeSingle()
+    const { data: targetProfile } = await adminClient.from("profiles").select("full_name").eq("id", targetUserId).maybeSingle()
+    const oldName = targetProfile?.full_name ?? ""
+    const oldRole = targetMembership.role
+    const { error: profileError } = await adminClient.from("profiles").update({ full_name: nextName, updated_at: new Date().toISOString() }).eq("id", targetUserId)
+    if (profileError) return respond({ error: "Gagal memperbarui nama anggota.", detail: profileError.message }, 500)
+    const { error: metadataError } = await adminClient.auth.admin.updateUserById(targetUserId, { user_metadata: { full_name: nextName } })
+    if (metadataError) {
+      await adminClient.from("profiles").update({ full_name: oldName }).eq("id", targetUserId)
+      return respond({ error: "Nama profil gagal disinkronkan ke akun login.", detail: metadataError.message }, 500)
+    }
+    const { data: updatedMembership, error: roleError } = await adminClient.from("memberships")
+      .update({ role: nextRole })
+      .eq("id", targetMembership.id)
+      .select("id,workspace_id,user_id,role,created_at")
+      .single()
+    if (roleError || !updatedMembership) {
+      await adminClient.from("profiles").update({ full_name: oldName }).eq("id", targetUserId)
+      await adminClient.auth.admin.updateUserById(targetUserId, { user_metadata: { full_name: oldName } })
+      return respond({ error: "Gagal memperbarui role anggota.", detail: roleError?.message ?? "Data anggota tidak dikembalikan." }, 500)
+    }
+    const { error: auditError } = await adminClient.from("activity_audit_log").insert({
+      workspace_id: workspaceId,
+      table_name: "memberships",
+      record_id: targetMembership.id,
+      action: "UPDATE",
+      actor_id: callerId,
+      actor_name_snapshot: actorProfile?.full_name ?? userData.user.email ?? "Owner",
+      old_data: { ...targetMembership, full_name: oldName },
+      new_data: { ...updatedMembership, full_name: nextName },
+    })
+    if (auditError) {
+      console.error("member_update_audit_failed", { code: auditError.code, message: auditError.message })
+      return respond({ error: "Profil dan role berubah, tetapi pencatatan audit gagal. Hubungi administrator sebelum perubahan berikutnya.", detail: auditError.message }, 500)
+    }
+    return respond({ success: true, message: "Nama dan role anggota berhasil diperbarui." })
+  }
 
   if (action === "create") {
     if (callerMembership.role !== "owner") {
