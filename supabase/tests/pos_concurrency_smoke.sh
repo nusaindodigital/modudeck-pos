@@ -30,10 +30,10 @@ cleanup() {
         "${psql_cmd[@]}" --command "delete from public.activity_audit_log where record_id='$sale_id'::uuid;" >/dev/null 2>&1 || true
       done <<< "$sale_ids"
     fi
-    "${psql_cmd[@]}" --command "delete from public.activity_audit_log where record_id='$product_id'::uuid; delete from public.products where id='$product_id'::uuid;" >/dev/null 2>&1 || true
+    "${psql_cmd[@]}" --command "delete from public.products where id='$product_id'::uuid; delete from public.activity_audit_log where record_id='$product_id'::uuid;" >/dev/null 2>&1 || true
   fi
   if [[ "$created_shift" == "true" && -n "$shift_id" ]]; then
-    "${psql_cmd[@]}" --command "delete from public.activity_audit_log where record_id='$shift_id'::uuid; delete from public.cash_shifts where id='$shift_id'::uuid;" >/dev/null 2>&1 || true
+    "${psql_cmd[@]}" --command "delete from public.cash_shifts where id='$shift_id'::uuid; delete from public.activity_audit_log where record_id='$shift_id'::uuid;" >/dev/null 2>&1 || true
   fi
   rm -f "$out1" "$out2"
 }
