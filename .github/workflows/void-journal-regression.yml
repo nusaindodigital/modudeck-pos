@@ -1,0 +1,43 @@
+name: Void Journal Regression
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - ".github/workflows/void-journal-regression.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  void-journal-regression:
+    name: Rollback-safe void journal regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Validate database secret
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::Missing GitHub Actions secret SUPABASE_DB_URL. Add the Supabase Session Pooler connection string in repository Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Run rollback-safe SQL regression test
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          psql "$SUPABASE_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/automatic_void_journal_regression.sql
