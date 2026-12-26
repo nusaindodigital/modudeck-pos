@@ -49,9 +49,16 @@ begin
     'Pengujian',10000,4000,10,true)
   returning id, stock into v_product_id, v_stock_before;
 
-  insert into public.cash_shifts(workspace_id,opened_by,opening_cash,status)
-  values(v_workspace_id,v_user_id,0,'open')
-  returning id into v_shift_id;
+  select id into v_shift_id
+  from public.cash_shifts
+  where workspace_id=v_workspace_id and status='open'
+  limit 1;
+
+  if v_shift_id is null then
+    insert into public.cash_shifts(workspace_id,opened_by,opening_cash,status)
+    values(v_workspace_id,v_user_id,0,'open')
+    returning id into v_shift_id;
+  end if;
 
   -- Create a real checkout through the production RPC: stock decrement and
   -- automatic sale journal must both happen.

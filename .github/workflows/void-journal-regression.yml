@@ -15,6 +15,10 @@ on:
       - "supabase/tests/**"
       - ".github/workflows/void-journal-regression.yml"
 
+concurrency:
+  group: modudeck-pos-database-regression
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -41,6 +45,12 @@ jobs:
             exit 1
           fi
 
+      - name: Apply additive shift access hardening migration to test database
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/020_shift_close_rpc_only.sql
+
       - name: Run rollback-safe sale and expense regression
         env:
           SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
@@ -58,3 +68,33 @@ jobs:
           SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_integrity_audit.sql
+
+      - name: Run non-member tenant isolation regression
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/rls_tenant_isolation_regression.sql
+
+      - name: Run POS concurrency lock contract audit
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/pos_concurrency_contract_audit.sql
+
+      - name: Apply operational role boundary migration to test database
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/021_operational_role_boundaries.sql
+
+      - name: Run operational role boundary regression
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/role_boundary_regression.sql
+
+      - name: Run two-session concurrent checkout smoke test
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          bash supabase/tests/pos_concurrency_smoke.sh
