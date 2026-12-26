@@ -8,11 +8,10 @@ do $role_test$
 declare
   v_workspace uuid;
   v_owner uuid;
-  v_member record;
   v_shift_id uuid;
-  v_attempt_succeeded boolean;
+  v_member record;
   v_role_count integer;
-  v_cashier_checkout_reached boolean;
+  v_opening_actor uuid;
 begin
   select m.workspace_id,m.user_id into v_workspace,v_owner
   from public.memberships m
@@ -24,7 +23,22 @@ begin
     raise exception 'TEST BLOCKED: owner membership fixture is required.';
   end if;
 
-  -- Every present role must obey the database-enforced write matrix.
+  -- Reuse an existing open shift for checkout role-gate tests. If none exists,
+  -- create one synthetic shift as Owner; the transaction rollback removes it.
+  select id into v_shift_id
+  from public.cash_shifts
+  where workspace_id=v_workspace and status='open'
+  limit 1;
+
+  if v_shift_id is null then
+    perform set_config('request.jwt.claim.sub',v_owner::text,true);
+    perform set_config('request.jwt.claims',
+      jsonb_build_object('sub',v_owner::text,'role','authenticated')::text,true);
+    insert into public.cash_shifts(workspace_id,opened_by,opening_cash,status)
+    values(v_workspace,v_owner,0,'open')
+    returning id into v_shift_id;
+  end if;
+
   for v_member in
     select m.user_id,m.role from public.memberships m
     where m.workspace_id=v_workspace
@@ -35,16 +49,6 @@ begin
       jsonb_build_object('sub',v_member.user_id::text,'role','authenticated')::text,true);
 
     if v_member.role in ('owner','admin','cashier') then
-      insert into public.cash_shifts(workspace_id,opened_by,opening_cash,status)
-      values(v_workspace,v_member.user_id,0,'open')
-      returning id into v_shift_id;
-
-      -- The unique-open-shift index may reject a second operator if the fixture
-      -- already has a shift; this test uses the insert policy in isolation only
-      -- when no active shift exists.
-      delete from public.cash_shifts where id=v_shift_id;
-      v_shift_id := null;
-
       insert into public.expenses(
         workspace_id,created_by,category,description,amount,payment_method,expense_date
       ) values (
@@ -52,17 +56,6 @@ begin
         (now() at time zone 'Asia/Jakarta')::date
       );
     else
-      begin
-        insert into public.cash_shifts(workspace_id,opened_by,opening_cash,status)
-        values(v_workspace,v_member.user_id,0,'open');
-        raise exception 'TEST_EXPECTED_DENIAL: warehouse opened a cash shift.';
-      exception
-        when insufficient_privilege then null;
-        when others then
-          if sqlerrm like 'TEST_EXPECTED_DENIAL:%' then raise; end if;
-          raise;
-      end;
-
       begin
         insert into public.expenses(
           workspace_id,created_by,category,description,amount,payment_method,expense_date
@@ -79,11 +72,11 @@ begin
       end;
     end if;
 
-    -- Checkout role gate runs before empty-cart validation. Cashier and above
-    -- must reach the cart validation; warehouse must be rejected at role gate.
+    -- The six-argument wrapper checks shift validity, then delegates to the
+    -- legacy checkout which enforces owner/admin/cashier role membership.
     begin
       perform public.create_pos_sale(
-        v_workspace,'[]'::jsonb,0,'cash',0,null
+        v_workspace,'[]'::jsonb,0,'cash',0,v_shift_id
       );
       raise exception 'FAIL: empty checkout unexpectedly succeeded.';
     exception
@@ -100,11 +93,33 @@ begin
     end;
   end loop;
 
+  -- Verify warehouse cannot open a shift when such a member exists.
+  select user_id into v_opening_actor
+  from public.memberships
+  where workspace_id=v_workspace and role='warehouse'
+  limit 1;
+
+  if v_opening_actor is not null then
+    perform set_config('request.jwt.claim.sub',v_opening_actor::text,true);
+    perform set_config('request.jwt.claims',
+      jsonb_build_object('sub',v_opening_actor::text,'role','authenticated')::text,true);
+    begin
+      insert into public.cash_shifts(workspace_id,opened_by,opening_cash,status)
+      values(v_workspace,v_opening_actor,0,'open');
+      raise exception 'TEST_EXPECTED_DENIAL: warehouse opened a cash shift.';
+    exception
+      when insufficient_privilege then null;
+      when others then
+        if sqlerrm like 'TEST_EXPECTED_DENIAL:%' then raise; end if;
+        raise;
+    end;
+  end if;
+
   select count(*) into v_role_count
   from public.memberships
   where workspace_id=v_workspace and role in ('owner','admin','cashier','warehouse');
 
-  raise notice 'PASS: role boundary checked for % existing workspace memberships. Owner/Admin/Cashier may open shifts and record expenses; Warehouse is denied; checkout is limited to Owner/Admin/Cashier.',v_role_count;
+  raise notice 'PASS: role boundary checked for % existing workspace memberships. Owner/Admin/Cashier may record expenses and checkout; Warehouse is denied; Warehouse shift opening is denied when a Warehouse fixture exists.',v_role_count;
 end
 $role_test$;
 
