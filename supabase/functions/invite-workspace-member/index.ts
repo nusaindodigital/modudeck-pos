@@ -75,10 +75,10 @@ Deno.serve(async (req: Request) => {
   if (!workspaceId) {
     return respond({ error: "Workspace wajib diisi." }, 400)
   }
-  if (action !== "list_members" && action !== "update_member" && (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+  if (!["list_members", "update_member", "reset_password"].includes(action) && (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
     return respond({ error: "Alamat email yang valid wajib diisi." }, 400)
   }
-  if (action !== "list_members" && action !== "update_member" && !["admin", "cashier", "warehouse"].includes(role ?? "")) {
+  if (!["list_members", "update_member", "reset_password"].includes(action) && !["admin", "cashier", "warehouse"].includes(role ?? "")) {
     return respond({ error: "Role undangan tidak valid." }, 400)
   }
 
