@@ -50,3 +50,85 @@
 /* Edu Wisata Lontar Sewu official workspace identity */
 .brand-logo{width:42px;height:42px;object-fit:contain;flex:none;border-radius:9px}.auth-logo{width:42px;height:42px}.side-brand{gap:12px}.side-brand .brand-logo{width:62px;height:50px;object-fit:contain}.dashboard-workspace-mark{width:62px;height:58px;overflow:hidden;background:#fff;border:1px solid #e8eee5;border-radius:13px}.dashboard-workspace-mark img{width:100%;height:100%;object-fit:contain}.mobile-brand img{width:34px;height:30px;object-fit:contain;vertical-align:middle}
 @media(max-width:760px){.brand-logo{width:36px;height:36px}.side-brand .brand-logo{width:48px;height:40px}.dashboard-workspace-mark{width:48px;height:45px}.mobile-brand img{width:30px;height:27px}}
+
+
+/* Premium Lontar Sewu visual system — refined workspace UI */
+:root{
+  --brand-forest:#174b3b;
+  --brand-emerald:#287457;
+  --brand-leaf:#9bc96b;
+  --brand-gold:#d6ad58;
+  --ink-strong:#172a2b;
+  --ink-muted:#71817d;
+  --surface-main:#f3f6f3;
+  --surface-card:#ffffff;
+  --line-soft:#e3eae4;
+}
+body{font-family:'DM Sans',sans-serif;color:var(--ink-strong);background:var(--surface-main)}
+.app-shell{background:linear-gradient(135deg,#f4f7f3 0%,#eef3ef 100%);color:var(--ink-strong)}
+.sidebar{background:linear-gradient(180deg,#102b2a 0%,#142f32 55%,#173c35 100%);box-shadow:8px 0 30px #173c3510}
+.side-brand{font-family:'Plus Jakarta Sans',sans-serif;font-size:15px;letter-spacing:-.35px;padding-bottom:34px}
+.side-brand .brand-logo{filter:drop-shadow(0 3px 7px #0003)}
+.side-label{color:#91aaa0;letter-spacing:1.65px}
+.nav-item{height:45px;border-radius:11px;color:#b6c8c0;transition:background .18s ease,color .18s ease,transform .18s ease}
+.nav-item:hover{background:#ffffff10;color:#fff;transform:translateX(2px)}
+.nav-item.selected{background:linear-gradient(100deg,#2c674f,#245641);color:#f4ffe9;box-shadow:inset 3px 0 #b7d987,0 5px 14px #061b171f}
+.nav-count{background:#ffffff1c;color:#d8e8dc}
+.side-bottom{border-top:1px solid #ffffff16;padding-top:13px}
+.store-mini{border-top:0;border-radius:12px;background:#ffffff0a;padding:12px}
+.dash-top{height:72px;background:#ffffffed;border-bottom:1px solid #e5ebe6;backdrop-filter:blur(12px);padding:0 clamp(20px,3vw,42px)}
+.dash-top small{font-size:10px;color:#7c8b84;letter-spacing:1.15px}
+.role-pill{color:#356c4e;background:#eef5e9;border:1px solid #dce9d4}
+.avatar{background:linear-gradient(145deg,#c4e79a,#8fc56d);box-shadow:0 3px 10px #356b3420}
+.dash-content{max-width:1440px;padding:38px clamp(22px,3vw,44px) 48px}
+.page-heading{margin-bottom:27px}
+.page-heading h1{font-family:'Plus Jakarta Sans',sans-serif;font-size:30px;font-weight:800;letter-spacing:-1.35px;color:#172c2a}
+.page-heading p{font-size:12px;color:#7b8a83;line-height:1.65}
+.kicker,.date-label{color:#668875}
+.primary-btn,.submit{background:linear-gradient(135deg,#b8df83 0%,#91c96c 100%);color:#173326;box-shadow:0 5px 14px #6f9e4b22;transition:transform .18s ease,box-shadow .18s ease,filter .18s ease}
+.primary-btn:hover,.submit:not(:disabled):hover{transform:translateY(-1px);box-shadow:0 8px 18px #6f9e4b30;filter:saturate(1.05)}
+.stats-grid{gap:15px;margin-bottom:20px}
+.stat-card,.panel,.product-overview-stats>div,.product-catalog-card{border:1px solid #e4ebe5;border-radius:17px;background:linear-gradient(155deg,#fff 0%,#fcfdfb 100%);box-shadow:0 5px 18px #1b3a2c08}
+.stat-card{padding:20px 21px;position:relative;overflow:hidden;transition:transform .18s ease,box-shadow .18s ease}
+.stat-card:after{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,#a7cf76,#4d956c);opacity:.85}
+.stat-card:hover,.product-catalog-card:hover{transform:translateY(-2px);box-shadow:0 12px 26px #1b3a2c12}
+.stat-top{font-size:11px;color:#71847b;font-weight:600}
+.stat-top svg{color:#6b9b68}
+.stat-card>strong{font-family:'Plus Jakarta Sans',sans-serif;font-size:25px;font-weight:800;letter-spacing:-.8px;color:#19352f;margin:19px 0 5px}
+.stat-card>small{font-size:10px;color:#829189}
+.content-grid{gap:18px}
+.panel{padding:22px}
+.panel-head{margin-bottom:20px}
+.panel-head h2{font-family:'Plus Jakarta Sans',sans-serif;font-size:14px;font-weight:800;color:#203632}
+.panel-head p{color:#87958d;line-height:1.55}
+.text-btn{color:#347454}
+.dashboard-workspace-banner{padding:17px 20px;margin-bottom:20px;border:1px solid #dce8d8;border-radius:17px;background:linear-gradient(105deg,#edf6e7 0%,#fbfdf9 52%,#fff 100%);box-shadow:0 6px 20px #284b3010}
+.dashboard-workspace-mark{width:62px;height:58px;border-radius:15px;border:1px solid #e0e9dc;background:#fff;box-shadow:0 3px 10px #26442a0c}
+.dashboard-workspace-banner small{color:#718a6d;font-size:8px;letter-spacing:1.35px}
+.dashboard-workspace-banner strong{font-family:'Plus Jakarta Sans',sans-serif;font-size:17px;font-weight:800;color:#1b3d32;letter-spacing:-.3px}
+.dashboard-workspace-banner>div>span{color:#7e8e81}
+.dashboard-workspace-role{background:#e4f0dc;color:#4e7845;border:1px solid #d5e6ca}
+.dashboard-chart-card,.dashboard-stock-card,.dashboard-lower-grid .panel{border-radius:17px}
+.dashboard-bars .dashboard-bar{border-radius:8px 8px 3px 3px}
+input,select,textarea{accent-color:#397b58}
+.search-box,.input,.workspace-name-form input{border-color:#dfe8e1;border-radius:11px}
+.search-box:focus-within,.workspace-name-form input:focus{border-color:#78a96c;box-shadow:0 0 0 3px #78a96c20}
+table th{color:#7d8d84;letter-spacing:.9px}
+table td{color:#52635a;border-bottom-color:#edf1ed}
+table td b{color:#263d34}
+@media(max-width:1000px){
+ .dash-content{padding:27px 22px 38px}
+ .stats-grid{gap:11px}
+}
+@media(max-width:760px){
+ .sidebar{background:linear-gradient(180deg,#102b2a,#173c35)}
+ .dash-top{height:60px;padding:0 16px}
+ .dash-content{padding:22px 15px 30px}
+ .page-heading{margin-bottom:19px}
+ .page-heading h1{font-size:25px}
+ .dashboard-workspace-banner{padding:12px;border-radius:14px}
+ .dashboard-workspace-banner strong{font-size:13px}
+ .stat-card{padding:14px;border-radius:14px}
+ .stat-card>strong{font-size:20px;margin-top:13px}
+ .panel{padding:16px;border-radius:14px}
+}
