@@ -82,6 +82,7 @@ export default function App() {
   const [reportEnd, setReportEnd] = useState(() => localDateValue(new Date()))
   const [loadingData, setLoadingData] = useState(false)
   const [search, setSearch] = useState('')
+  const [productCategory, setProductCategory] = useState('Semua')
   const [modal, setModal] = useState(false)
   const [editing, setEditing] = useState<Product | null>(null)
   const [saving, setSaving] = useState(false)
@@ -520,6 +521,9 @@ export default function App() {
     setCheckoutBusy(false)
   }
   const filteredProducts = useMemo(() => products.filter(p => p.is_active && [p.name, p.sku || '', p.category || ''].join(' ').toLowerCase().includes(search.toLowerCase())), [products, search])
+  const productCategories = ['Semua', ...Array.from(new Set(products.map(p => p.category?.trim()).filter((value): value is string => Boolean(value))))]
+  const catalogProducts = filteredProducts.filter(p => productCategory === 'Semua' || (p.category?.trim() || 'Umum') === productCategory)
+  const outOfStockCount = products.filter(p => p.stock <= 0).length
   const lowStock = products.filter(p => p.stock <= 5)
   const inventoryValue = products.reduce((sum, p) => sum + p.cost * p.stock, 0)
   const retailValue = products.reduce((sum, p) => sum + p.price * p.stock, 0)
@@ -600,7 +604,22 @@ export default function App() {
           <section className="panel"><div className="panel-head"><div><h2>Perlu diperhatikan</h2><p>Kondisi persediaan toko.</p></div><Activity size={19}/></div>{lowStock.length ? <div className="alert-list">{lowStock.slice(0,6).map(p => <div className="alert-row" key={p.id}><span className="alert-dot"/><span><b>{p.name}</b><small>Stok tersisa {p.stock}</small></span><button onClick={() => { setPage('products'); openEditProduct(p) }}>Atur</button></div>)}</div> : <div className="calm-state"><Check size={22}/><b>Stok aman</b><span>Belum ada produk dengan stok 5 atau kurang.</span></div>}<div className="quick-actions"><button onClick={openNewProduct}><Plus size={16}/>Tambah produk</button><button onClick={() => setPage('reports')}><BarChart3 size={16}/>Lihat laporan</button></div></section>
         </div>
       </>}
-      {page === 'products' && <section className="panel products-panel"><div className="panel-head"><div><h2>Daftar produk</h2><p>{products.length} produk dalam katalog tokomu.</p></div><div className="search-box"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama, SKU, kategori..."/></div></div>{loadingData ? <div className="empty-state">Memuat produk...</div> : filteredProducts.length === 0 ? <div className="empty-state"><Package size={28}/><b>{search ? 'Produk tidak ditemukan' : 'Katalog masih kosong'}</b><span>{search ? 'Coba kata pencarian lain.' : 'Tambahkan produk untuk mengisi katalog.'}</span>{!search && <button className="primary-btn" onClick={openNewProduct}><Plus size={16}/> Tambah produk</button>}</div> : <div className="table-wrap"><table><thead><tr><th>NAMA PRODUK</th><th>KATEGORI</th><th>HARGA JUAL</th><th>MODAL</th><th>STOK</th><th>AKSI</th></tr></thead><tbody>{filteredProducts.map(p => <tr key={p.id}><td><div className="product-table-identity">{p.image_url ? <img src={p.image_url} alt="" loading="lazy"/> : <span><Package size={16}/></span>}<div><b>{p.name}</b><small>{p.sku || 'SKU belum diisi'}</small></div></div></td><td>{p.category || 'Umum'}</td><td>{money(p.price)}</td><td>{money(p.cost)}</td><td><span className={p.stock <= 5 ? 'stock low' : 'stock'}>{p.stock}</span></td><td><div className="row-actions"><button title="Edit" onClick={() => openEditProduct(p)}><Pencil size={15}/></button><button title="Hapus" onClick={() => deleteProduct(p)}><Trash2 size={15}/></button></div></td></tr>)}</tbody></table></div>}</section>}
+      {page === 'products' && <>
+        <div className="product-overview-stats">
+          <div><span className="product-overview-icon"><Package size={17}/></span><span><small>Total produk</small><b>{products.length}</b></span></div>
+          <div><span className="product-overview-icon warning"><Boxes size={17}/></span><span><small>Stok menipis</small><b>{lowStock.length}</b></span></div>
+          <div><span className="product-overview-icon danger"><AlertCircle size={17}/></span><span><small>Stok habis</small><b>{outOfStockCount}</b></span></div>
+          <div><span className="product-overview-icon value"><Wallet size={17}/></span><span><small>Nilai persediaan</small><b>{money(inventoryValue)}</b></span></div>
+        </div>
+        <section className="panel products-panel product-catalog-panel">
+          <div className="product-catalog-heading"><div><h2>Katalog produk</h2><p>Kelola foto, harga, dan persediaan produk tokomu.</p></div><div className="product-catalog-tools"><div className="search-box"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama, SKU, kategori..."/></div><button className="primary-btn" onClick={openNewProduct}><Plus size={16}/> Tambah produk</button></div></div>
+          <div className="product-category-row" aria-label="Filter kategori produk">{productCategories.map(category => <button key={category} className={productCategory===category?'active':''} onClick={()=>setProductCategory(category)}>{category}</button>)}</div>
+          {loadingData ? <div className="empty-state">Memuat produk...</div> : catalogProducts.length === 0 ? <div className="empty-state"><Package size={28}/><b>{search || productCategory !== 'Semua' ? 'Produk tidak ditemukan' : 'Katalog masih kosong'}</b><span>{search || productCategory !== 'Semua' ? 'Coba kata pencarian atau kategori lain.' : 'Tambahkan produk untuk mengisi katalog.'}</span>{!search && <button className="primary-btn" onClick={openNewProduct}><Plus size={16}/> Tambah produk</button>}</div> : <div className="product-catalog-grid">{catalogProducts.map(p => <article className="product-catalog-card" key={p.id}>
+            <div className="product-catalog-photo">{p.image_url ? <img src={p.image_url} alt={p.name} loading="lazy"/> : <span><Package size={30}/></span>}<span className={p.stock<=0?'catalog-stock out':p.stock<=5?'catalog-stock low':'catalog-stock'}>{p.stock<=0?'Stok habis':p.stock<=5?'Stok menipis':'Stok '+p.stock}</span></div>
+            <div className="product-catalog-info"><div className="product-catalog-category">{p.category || 'Umum'}</div><h3>{p.name}</h3><small>{p.sku || 'SKU belum diisi'}</small><div className="product-catalog-price"><strong>{money(p.price)}</strong><span>Modal {money(p.cost)}</span></div><div className="product-catalog-actions"><button onClick={()=>openEditProduct(p)}><Pencil size={14}/> Edit produk</button><button className="delete" onClick={()=>deleteProduct(p)} aria-label={'Hapus '+p.name}><Trash2 size={14}/></button></div></div>
+          </article>)}</div>}
+        </section>
+      </>}
       {page === 'cashier' && <section className="cashier-layout">
         <div className="panel cashier-products"><div className="panel-head"><div><h2>Pilih produk</h2><p>Sentuh produk untuk memasukkannya ke keranjang.</p></div><span className="role-pill">{filteredProducts.length} PRODUK</span></div><div className="search-box cashier-search"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama atau SKU produk..."/></div>
           {filteredProducts.length === 0 ? <div className="empty-state"><Package size={28}/><b>Produk tidak tersedia</b><span>Tambahkan produk aktif melalui menu Produk.</span></div> : <div className="cashier-product-grid">{filteredProducts.map(p => <button className="cashier-product" key={p.id} disabled={p.stock < 1} onClick={() => addToCart(p)}>{p.image_url ? <img className="cashier-product-image" src={p.image_url} alt={p.name} loading="lazy"/> : <span className="product-icon"><Package size={20}/></span>}<b>{p.name}</b><small>{p.sku || p.category || 'Produk'}</small><strong>{money(p.price)}</strong><span className={p.stock < 1 ? 'product-stock out' : 'product-stock'}>{p.stock < 1 ? 'Stok habis' : 'Stok ' + p.stock}</span></button>)}</div>}
