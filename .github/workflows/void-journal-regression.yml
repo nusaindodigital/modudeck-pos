@@ -9,13 +9,18 @@ on:
       - "supabase/migrations/**"
       - "supabase/tests/**"
       - ".github/workflows/void-journal-regression.yml"
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/tests/**"
+      - ".github/workflows/void-journal-regression.yml"
 
 permissions:
   contents: read
 
 jobs:
   void-journal-regression:
-    name: Rollback-safe void journal regression
+    name: Rollback-safe accounting regression
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -27,23 +32,29 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes postgresql-client
 
-      - name: Validate database secret
+      - name: Validate dedicated test database secret
         env:
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
-          if [ -z "$SUPABASE_DB_URL" ]; then
-            echo "::error::Missing GitHub Actions secret SUPABASE_DB_URL. Add the Supabase Session Pooler connection string in repository Settings > Secrets and variables > Actions."
+          if [ -z "$SUPABASE_TEST_DB_URL" ]; then
+            echo "::error::Missing SUPABASE_TEST_DB_URL. Configure a dedicated Supabase staging/test database connection in Settings > Secrets and variables > Actions. Do not point this secret at production."
             exit 1
           fi
 
-      - name: Run rollback-safe SQL regression test
+      - name: Run rollback-safe sale and expense regression
         env:
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
-          psql "$SUPABASE_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/automatic_void_journal_regression.sql
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/automatic_void_journal_regression.sql
+
+      - name: Run closed-shift correction regression
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/closed_shift_correction_regression.sql
 
       - name: Run read-only accounting integrity audit
         env:
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
-          psql "$SUPABASE_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_integrity_audit.sql
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_integrity_audit.sql
