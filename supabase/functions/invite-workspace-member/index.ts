@@ -135,6 +135,39 @@ Deno.serve(async (req: Request) => {
     return respond({ success: true, emails })
   }
 
+  if (action === "reset_password") {
+    if (callerMembership.role !== "owner") {
+      return respond({ error: "Hanya Owner yang dapat mengirim tautan reset password." }, 403)
+    }
+    const targetUserId = body.user_id?.trim()
+    if (!targetUserId || targetUserId === callerId) {
+      return respond({ error: "Pilih anggota selain akun Owner." }, 400)
+    }
+    const { data: targetMembership, error: targetError } = await adminClient
+      .from("memberships")
+      .select("user_id,role")
+      .eq("workspace_id", workspaceId)
+      .eq("user_id", targetUserId)
+      .maybeSingle()
+    if (targetError) return respond({ error: "Gagal memeriksa anggota.", detail: targetError.message }, 500)
+    if (!targetMembership || targetMembership.role === "owner") {
+      return respond({ error: "Anggota tidak ditemukan atau tidak dapat diubah." }, 404)
+    }
+    let targetEmail = ""
+    for (let page = 1; page <= 20 && !targetEmail; page++) {
+      const { data: usersPage, error: usersError } = await adminClient.auth.admin.listUsers({ page, perPage: 1000 })
+      if (usersError) return respond({ error: "Gagal mengambil email anggota.", detail: usersError.message }, 500)
+      targetEmail = usersPage.users.find((account) => account.id === targetUserId)?.email ?? ""
+      if (usersPage.users.length < 1000) break
+    }
+    if (!targetEmail) return respond({ error: "Email login anggota tidak ditemukan." }, 404)
+    const redirectTo = Deno.env.get("APP_SITE_URL") ?? "https://modudeck-pos-cy32.netlify.app"
+    const { error: resetError } = await callerClient.auth.resetPasswordForEmail(targetEmail, { redirectTo })
+    if (resetError) return respond({ error: "Tautan reset password gagal dikirim.", detail: resetError.message }, 500)
+    console.log("member_password_reset_requested", { workspaceId, actorId: callerId, targetUserId })
+    return respond({ success: true, message: "Tautan reset password dikirim ke email anggota." })
+  }
+
   if (action === "update_member") {
     if (callerMembership.role !== "owner") {
       return respond({ error: "Hanya Owner yang dapat mengubah profil dan role anggota." }, 403)
