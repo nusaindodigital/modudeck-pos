@@ -44,7 +44,7 @@ const auditChangedFields = (row: ActivityAudit) => {
 const auditValue = (value: unknown) => value === null || value === undefined ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)
 const canAccessPage = (role: string, page: Page) => {
   if (role === 'owner' || role === 'admin') return true
-  if (role === 'cashier') return ['dashboard', 'cashier', 'products', 'reports', 'shifts', 'expenses'].includes(page)
+  if (role === 'cashier') return ['cashier', 'products', 'shifts', 'expenses'].includes(page)
   if (role === 'warehouse') return page === 'products'
   return page === 'dashboard'
 }
@@ -372,7 +372,7 @@ export default function App() {
 
   useEffect(() => {
     if (!canAccessPage(currentRole, page)) {
-      setPage(currentRole === 'warehouse' ? 'products' : 'dashboard')
+      setPage(currentRole === 'warehouse' ? 'products' : currentRole === 'cashier' ? 'cashier' : 'dashboard')
       setModal(false)
       setEditing(null)
       setNotice('Menu tersebut tidak tersedia untuk role akun ini.')
@@ -696,7 +696,7 @@ export default function App() {
           <div className="product-category-row" aria-label="Filter kategori produk">{productCategories.map(category => <button key={category} className={productCategory===category?'active':''} onClick={()=>setProductCategory(category)}>{category}</button>)}</div>
           {loadingData ? <div className="empty-state">Memuat produk...</div> : catalogProducts.length === 0 ? <div className="empty-state"><Package size={28}/><b>{search || productCategory !== 'Semua' ? 'Produk tidak ditemukan' : 'Katalog masih kosong'}</b><span>{search || productCategory !== 'Semua' ? 'Coba kata pencarian atau kategori lain.' : 'Tambahkan produk untuk mengisi katalog.'}</span>{!search && canManageProducts && <button className="primary-btn" onClick={openNewProduct}><Plus size={16}/> Tambah produk</button>}</div> : <div className="product-catalog-grid">{catalogProducts.map(p => <article className="product-catalog-card" key={p.id}>
             <div className="product-catalog-photo">{p.image_url ? <img src={p.image_url} alt={p.name} loading="lazy"/> : <span><Package size={30}/></span>}<span className={p.stock<=0?'catalog-stock out':p.stock<=5?'catalog-stock low':'catalog-stock'}>{p.stock<=0?'Stok habis':p.stock<=5?'Stok menipis':'Stok '+p.stock}</span></div>
-            <div className="product-catalog-info"><div className="product-catalog-category">{p.category || 'Umum'}</div><h3>{p.name}</h3><small>{p.sku || 'SKU belum diisi'}</small><div className="product-catalog-price"><strong>{money(p.price)}</strong><span>Modal {money(p.cost)}</span></div>{canManageProducts && <div className="product-catalog-actions"><button onClick={()=>openEditProduct(p)}><Pencil size={14}/> Edit produk</button><button className="delete" onClick={()=>deleteProduct(p)} aria-label={'Hapus '+p.name}><Trash2 size={14}/></button></div>}</div>
+            <div className="product-catalog-info"><div className="product-catalog-category">{p.category || 'Umum'}</div><h3>{p.name}</h3><small>{p.sku || 'SKU belum diisi'}</small><div className="product-catalog-price"><strong>{money(p.price)}</strong>{canManageProducts && <span>Modal {money(p.cost)}</span>}</div>{canManageProducts && <div className="product-catalog-actions"><button onClick={()=>openEditProduct(p)}><Pencil size={14}/> Edit produk</button><button className="delete" onClick={()=>deleteProduct(p)} aria-label={'Hapus '+p.name}><Trash2 size={14}/></button></div>}</div>
           </article>)}</div>}
         </section>
       </>}
