@@ -93,6 +93,9 @@ begin
   if not exists (select 1 from public.workspaces w where w.id = target_workspace) then
     raise exception 'Workspace tidak ditemukan.';
   end if;
+  if auth.uid() is not null and not public.is_workspace_admin(target_workspace) then
+    raise exception 'Hanya owner atau admin workspace yang dapat menyiapkan daftar akun.';
+  end if;
 
   insert into public.chart_of_accounts
     (workspace_id, code, name, account_type, normal_balance, is_system)
