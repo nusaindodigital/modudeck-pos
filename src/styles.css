@@ -132,3 +132,76 @@ table td b{color:#263d34}
  .stat-card>strong{font-size:20px;margin-top:13px}
  .panel{padding:16px;border-radius:14px}
 }
+
+
+/* Typography audit: consistent readable type scale across every workspace module */
+:root{font-size:14px}
+body{font-size:14px;line-height:1.55}
+button,input,select,textarea{font-size:inherit}
+.app-shell{font-size:14px}
+.app-shell p{line-height:1.6}
+.app-shell small{font-size:11px}
+.app-shell label{font-size:12px}
+.app-shell .dash-top small{font-size:11px}
+.app-shell .side-label,.app-shell .date-label{font-size:10px}
+.app-shell .nav-item{font-size:13px}
+.app-shell .nav-count{font-size:10px}
+.app-shell .role-pill,.app-shell .dashboard-workspace-role{font-size:9px}
+.app-shell .page-heading h1{font-size:clamp(26px,2.1vw,32px);line-height:1.2}
+.app-shell .page-heading p{font-size:13px}
+.app-shell .panel-head h2,.app-shell .product-catalog-heading h2{font-size:15px}
+.app-shell .panel-head p,.app-shell .product-catalog-heading p{font-size:11px}
+.app-shell .stat-top{font-size:12px}
+.app-shell .stat-card>strong{font-size:clamp(21px,1.8vw,26px)}
+.app-shell .stat-card>small{font-size:11px}
+.app-shell .primary-btn,.app-shell .text-btn{font-size:12px}
+.app-shell th{font-size:10px}
+.app-shell td{font-size:12px}
+.app-shell td b{font-size:12px}
+.app-shell td small{font-size:10px}
+.app-shell .dashboard-workspace-banner small{font-size:9px}
+.app-shell .dashboard-workspace-banner strong{font-size:clamp(15px,1.3vw,18px)}
+.app-shell .dashboard-workspace-banner>div>span{font-size:10px}
+.app-shell .product-overview-stats small{font-size:10px}
+.app-shell .product-overview-stats b{font-size:16px}
+.app-shell .product-catalog-category{font-size:9px}
+.app-shell .product-catalog-info h3{font-size:13px}
+.app-shell .product-catalog-info>small,.app-shell .product-catalog-price span{font-size:10px}
+.app-shell .product-catalog-price strong{font-size:15px}
+.app-shell .product-catalog-actions button{font-size:10px}
+.app-shell .catalog-stock{font-size:9px}
+.app-shell .search-box input,.app-shell input,.app-shell select,.app-shell textarea{font-size:13px}
+.app-shell .empty-state b,.app-shell .calm-state b{font-size:13px}
+.app-shell .empty-state span,.app-shell .calm-state span{font-size:11px}
+.app-shell .dashboard-chart-total strong{font-size:26px}
+.app-shell .dashboard-bar-column b{font-size:10px}
+.app-shell .dashboard-product-info b{font-size:12px}
+.app-shell .dashboard-product-info small,.app-shell .dashboard-product-meta small{font-size:10px}
+.app-shell .dashboard-product-meta b{font-size:11px}
+.app-shell .workspace-name-form label{font-size:12px}
+.app-shell .workspace-name-form .hint,.app-shell .form-success{font-size:11px}
+.app-shell .shift-close-form h3{font-size:16px}
+.app-shell .shift-close-form p{font-size:12px}
+.app-shell .shift-close-form label,.app-shell .expense-form label{font-size:12px}
+@media(max-width:760px){
+ .app-shell{font-size:13px}
+ .app-shell .page-heading h1{font-size:25px}
+ .app-shell .page-heading p{font-size:12px}
+ .app-shell .nav-item{font-size:12px}
+ .app-shell .stat-top{font-size:11px}
+ .app-shell .stat-card>strong{font-size:20px}
+ .app-shell .stat-card>small{font-size:10px}
+ .app-shell .panel-head h2,.app-shell .product-catalog-heading h2{font-size:14px}
+ .app-shell .product-catalog-info h3{font-size:12px}
+ .app-shell .product-catalog-price strong{font-size:13px}
+ .app-shell .product-catalog-actions button{font-size:9px}
+ .app-shell td{font-size:11px}
+ .app-shell .dashboard-workspace-banner strong{font-size:14px}
+ .app-shell .dashboard-chart-total strong{font-size:22px}
+}
+@media(max-width:380px){
+ .app-shell .page-heading h1{font-size:23px}
+ .app-shell .panel{padding:13px}
+ .app-shell .stat-card{padding:12px}
+ .app-shell .product-catalog-info h3{font-size:11px}
+}
