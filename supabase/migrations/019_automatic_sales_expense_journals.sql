@@ -2,6 +2,11 @@
 -- The journal is written in the same database transaction as the source operation.
 begin;
 
+-- Contra-revenue account for discounts; safe to apply to existing and future workspaces.
+insert into public.chart_of_accounts(workspace_id,code,name,account_type,normal_balance,is_system)
+select id,'4004','Potongan Penjualan','revenue','debit',true from public.workspaces
+on conflict(workspace_id,code) do nothing;
+
 -- Post a completed sale after the atomic checkout routine has inserted every sale item.
 create or replace function public.post_sale_journal(p_sale_id uuid)
 returns uuid
