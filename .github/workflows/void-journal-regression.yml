@@ -93,6 +93,12 @@ jobs:
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/role_boundary_regression.sql
 
+      - name: Run cross-tenant workspace ID tampering regression
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/cross_tenant_workspace_id_tampering.sql
+
       - name: Run two-session concurrent checkout smoke test
         env:
           SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
