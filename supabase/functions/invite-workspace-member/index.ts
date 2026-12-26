@@ -70,11 +70,15 @@ Deno.serve(async (req: Request) => {
   const email = body.email?.trim().toLowerCase()
   const fullName = body.full_name?.trim() ?? ""
   const role = body.role
+  const action = body.action ?? "invite"
 
-  if (!workspaceId || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return respond({ error: "Workspace dan alamat email yang valid wajib diisi." }, 400)
+  if (!workspaceId) {
+    return respond({ error: "Workspace wajib diisi." }, 400)
   }
-  if (!["admin", "cashier", "warehouse"].includes(role ?? "")) {
+  if (action !== "list_members" && action !== "update_member" && (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+    return respond({ error: "Alamat email yang valid wajib diisi." }, 400)
+  }
+  if (action !== "list_members" && action !== "update_member" && !["admin", "cashier", "warehouse"].includes(role ?? "")) {
     return respond({ error: "Role undangan tidak valid." }, 400)
   }
 
@@ -108,8 +112,6 @@ Deno.serve(async (req: Request) => {
   if (callerMembership.role === "admin" && role === "admin") {
     return respond({ error: "Admin hanya dapat mengundang Kasir atau Gudang. Penunjukan Admin hanya dapat dilakukan Owner." }, 403)
   }
-
-  const action = body.action ?? "invite"
 
   if (action === "list_members") {
     if (callerMembership.role !== "owner") {
