@@ -58,6 +58,8 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [session, setSession] = useState<Session | null>(null)
   const [workspace, setWorkspace] = useState<Workspace | null>(null)
+  const [workspaceOptions, setWorkspaceOptions] = useState<Workspace[]>([])
+  const [workspaceRoles, setWorkspaceRoles] = useState<Record<string, string>>({})
   const [workspaceNameDraft, setWorkspaceNameDraft] = useState('')
   const [workspaceSaving, setWorkspaceSaving] = useState(false)
   const [workspaceMessage, setWorkspaceMessage] = useState('')
@@ -137,12 +139,31 @@ export default function App() {
   }
 
   const loadWorkspace = useCallback(async () => {
-    if (!supabase || !session?.user) { setWorkspace(null); return }
-    const { data, error } = await supabase.from('memberships').select('workspace:workspaces(id,name,slug,logo_url,banner_url,tagline,business_type,address,phone,primary_color,accent_color)').eq('user_id', session.user.id).limit(1).maybeSingle()
+    if (!supabase || !session?.user) { setWorkspace(null); setWorkspaceOptions([]); setWorkspaceRoles({}); return }
+    const { data, error } = await supabase.from('memberships').select('role,workspace:workspaces(id,name,slug,logo_url,banner_url,tagline,business_type,address,phone,primary_color,accent_color)').eq('user_id', session.user.id).order('created_at', { ascending: true })
     if (error) { setNotice(error.message); return }
-    const value = data?.workspace
-    if (value && !Array.isArray(value)) { const next = value as Workspace; setWorkspace(next); setWorkspaceNameDraft(next.name); setBrandingDraft({ logo_url: next.logo_url || '', banner_url: next.banner_url || '', tagline: next.tagline || '', business_type: next.business_type || 'general', address: next.address || '', phone: next.phone || '', primary_color: next.primary_color || '#166534', accent_color: next.accent_color || '#84cc16' }) }
+    const options = (data || []).flatMap((row: any) => {
+      const value = Array.isArray(row.workspace) ? row.workspace[0] : row.workspace
+      return value ? [{ workspace: value as Workspace, role: String(row.role || 'member') }] : []
+    })
+    const unique = options.filter((item, index, all) => all.findIndex(other => other.workspace.id === item.workspace.id) === index)
+    const nextOptions = unique.map(item => item.workspace)
+    const roles = Object.fromEntries(unique.map(item => [item.workspace.id, item.role])) as Record<string, string>
+    setWorkspaceOptions(nextOptions); setWorkspaceRoles(roles)
+    if (!nextOptions.length) { setWorkspace(null); return }
+    const savedId = window.localStorage.getItem('modudeck-active-workspace:' + session.user.id)
+    const next = nextOptions.find(item => item.id === savedId) || nextOptions[0]
+    setWorkspace(next); setWorkspaceNameDraft(next.name)
+    setBrandingDraft({ logo_url: next.logo_url || '', banner_url: next.banner_url || '', tagline: next.tagline || '', business_type: next.business_type || 'general', address: next.address || '', phone: next.phone || '', primary_color: next.primary_color || '#166534', accent_color: next.accent_color || '#84cc16' })
   }, [session])
+  function switchWorkspace(workspaceId: string) {
+    const next = workspaceOptions.find(item => item.id === workspaceId)
+    if (!next || !session?.user) return
+    window.localStorage.setItem('modudeck-active-workspace:' + session.user.id, next.id)
+    setWorkspace(next); setWorkspaceNameDraft(next.name); setWorkspaceMessage(''); setNotice('')
+    setBrandingDraft({ logo_url: next.logo_url || '', banner_url: next.banner_url || '', tagline: next.tagline || '', business_type: next.business_type || 'general', address: next.address || '', phone: next.phone || '', primary_color: next.primary_color || '#166534', accent_color: next.accent_color || '#84cc16' })
+    setPage('dashboard')
+  }
 
   async function saveBranding(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -327,7 +348,7 @@ export default function App() {
     setExpenseSaving(false)
   }
 
-  const currentRole = members.find(member => member.user_id === session?.user.id)?.role || 'member'
+  const currentRole = (workspace && workspaceRoles[workspace.id]) || members.find(member => member.user_id === session?.user.id)?.role || 'member'
   const canManageMembers = currentRole === 'owner' || currentRole === 'admin'
 
   async function inviteMember(event: FormEvent<HTMLFormElement>) {
@@ -601,7 +622,7 @@ export default function App() {
 
   if (session) return <main className="app-shell" style={{ "--md-primary": workspace?.primary_color || "#166534", "--md-accent": workspace?.accent_color || "#84cc16" } as React.CSSProperties}>
     <aside className="sidebar"><a className="side-brand" href="#"><img className="brand-logo" src={workspace?.logo_url || "/lontar-sewu-logo.png"} alt="Logo Edu Wisata Lontar Sewu"/><span>MODUDECK <i>POS</i></span></a><div className="side-label">MENU UTAMA</div><nav>{nav.map(item => { const Icon = item.icon; return <button key={item.id} className={page === item.id ? 'nav-item selected' : 'nav-item'} onClick={() => { setPage(item.id); setSearch('') }}><Icon size={18}/>{item.label}{item.id === 'products' && <span className="nav-count">{products.length}</span>}</button> })}</nav><div className="side-bottom"><div className="store-mini"><Store size={17}/><span><b>{workspace?.name || 'Memuat toko...'}</b><small>Workspace toko</small></span></div><button className="nav-item" onClick={signOut}><LogOut size={18}/>Keluar</button></div></aside>
-    <div className="main-area"><header className="dash-top"><div><span className="mobile-brand"><img src={workspace?.logo_url || "/lontar-sewu-logo.png"} alt=""/> MODUDECK POS</span><small>WORKSPACE / {workspace?.name || 'TOKO'}</small></div><div className="top-actions"><span className="role-pill">{currentRole.toUpperCase()}</span><button className="avatar" title={session.user.email || 'Akun'}>{(session.user.email || 'U').slice(0,1).toUpperCase()}</button></div></header>
+    <div className="main-area"><header className="dash-top"><div><span className="mobile-brand"><img src={workspace?.logo_url || "/lontar-sewu-logo.png"} alt=""/> MODUDECK POS</span><small>WORKSPACE / {workspace?.name || 'TOKO'}</small></div><div className="top-actions">{workspaceOptions.length > 1 && <label className="workspace-switcher-label"><span className="sr-only">Pilih workspace</span><select className="workspace-switcher" value={workspace?.id || ''} onChange={e=>switchWorkspace(e.target.value)} aria-label="Pilih workspace">{workspaceOptions.map(option=><option key={option.id} value={option.id}>{option.name}</option>)}</select></label>}<span className="role-pill">{currentRole.toUpperCase()}</span><button className="avatar" title={session.user.email || 'Akun'}>{(session.user.email || 'U').slice(0,1).toUpperCase()}</button></div></header>
       <main className="dash-content"><div className="page-heading"><div><div className="date-label">RUANG KERJA TOKO</div><h1>{page === 'dashboard' ? 'Dashboard' : nav.find(n => n.id === page)?.label}</h1><p>{page === 'dashboard' ? 'Pantau aktivitas dan kondisi tokomu hari ini.' : page === 'products' ? 'Atur katalog, harga, dan persediaan produk.' : page === 'cashier' ? 'Area transaksi penjualan.' : page === 'users' ? 'Kelola akses orang di dalam tokomu.' : page === 'reports' ? 'Ringkasan performa bisnis.' : 'Informasi dan preferensi tokomu.'}</p></div></div>
       {notice && <div className="inline-notice"><AlertCircle size={16}/>{notice}<button onClick={() => setNotice('')}><X size={15}/></button></div>}
       {page === 'dashboard' && <>
