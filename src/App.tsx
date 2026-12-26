@@ -521,13 +521,16 @@ export default function App() {
   }
   async function signOut() { if (!supabase) return; await supabase.auth.signOut(); setWorkspace(null); setProducts([]) }
   function openNewProduct() {
+    if (!canManageProducts) { setNotice('Role Gudang hanya dapat melihat katalog produk.'); return }
     setEditing(null); setProductForm({ name: '', sku: '', category: '', price: '', cost: '', stock: '0' }); setProductImageFile(null); setProductImagePreview(null); setFormError(''); setModal(true)
   }
   function openEditProduct(product: Product) {
+    if (!canManageProducts) { setNotice('Role Gudang tidak dapat mengubah produk.'); return }
     setEditing(product); setProductForm({ name: product.name, sku: product.sku || '', category: product.category || '', price: String(product.price), cost: String(product.cost), stock: String(product.stock) }); setProductImageFile(null); setProductImagePreview(product.image_url || null); setFormError(''); setModal(true)
   }
   async function saveProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!canManageProducts) { setFormError('Role Gudang hanya dapat melihat katalog produk.'); return }
     if (!supabase || !workspace) return
     setSaving(true); setFormError('')
     const payload = { workspace_id: workspace.id, name: productForm.name.trim(), sku: productForm.sku.trim() || null, category: productForm.category.trim() || null, price: Number(productForm.price), cost: Number(productForm.cost || 0), stock: Number(productForm.stock || 0), is_active: true }
@@ -553,6 +556,7 @@ export default function App() {
     setSaving(false)
   }
   async function deleteProduct(product: Product) {
+    if (!canManageProducts) { setNotice('Role Gudang tidak dapat menghapus produk.'); return }
     if (!supabase || !workspace || !window.confirm('Hapus produk ' + product.name + '?')) return
     const { error } = await supabase.from('products').delete().eq('id', product.id).eq('workspace_id', workspace.id)
     if (error) setNotice(error.message); else await loadData()
@@ -689,7 +693,7 @@ export default function App() {
           <div><span className="product-overview-icon"><Package size={17}/></span><span><small>Total produk</small><b>{products.length}</b></span></div>
           <div><span className="product-overview-icon warning"><Boxes size={17}/></span><span><small>Stok menipis</small><b>{lowStock.length}</b></span></div>
           <div><span className="product-overview-icon danger"><AlertCircle size={17}/></span><span><small>Stok habis</small><b>{outOfStockCount}</b></span></div>
-          <div><span className="product-overview-icon value"><Wallet size={17}/></span><span><small>Nilai persediaan</small><b>{money(inventoryValue)}</b></span></div>
+          {canManageProducts && <div><span className="product-overview-icon value"><Wallet size={17}/></span><span><small>Nilai persediaan</small><b>{money(inventoryValue)}</b></span></div>}
         </div>
         <section className="panel products-panel product-catalog-panel">
           <div className="product-catalog-heading"><div><h2>Katalog produk</h2><p>Kelola foto, harga, dan persediaan produk tokomu.</p></div><div className="product-catalog-tools"><div className="search-box"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama, SKU, kategori..."/></div><button className="primary-btn" onClick={openNewProduct}><Plus size={16}/> Tambah produk</button></div></div>
