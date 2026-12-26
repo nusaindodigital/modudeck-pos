@@ -240,3 +240,101 @@ button,input,select,textarea{font-size:inherit}
 .app-shell>.main-area>.dash-top{position:sticky;top:0;z-index:20;flex:none}
 .app-shell>.main-area>.dash-content{flex:none;min-height:calc(100vh - 72px)}
 @media(max-width:760px){.app-shell>.main-area>.dash-content{min-height:calc(100vh - 60px)}}
+
+
+/* Premium color refinement — forest, emerald and fresh leaf palette */
+.app-shell{
+  --md-surface:#f2f6f1;
+  --md-card:#ffffff;
+  --md-forest:#103d32;
+  --md-forest-deep:#0b3029;
+  --md-emerald:#267451;
+  --md-leaf:#a7d66f;
+  --md-line:#e1ebe2;
+  background:linear-gradient(135deg,#f4f7f2 0%,#edf4ed 55%,#f7f9f5 100%);
+  color:#19372f;
+}
+.app-shell>.sidebar{
+  background:linear-gradient(180deg,#0b3029 0%,#104236 48%,#174c3a 100%);
+  border-right:1px solid #ffffff12;
+  box-shadow:8px 0 28px rgba(13,52,40,.10);
+}
+.app-shell .side-label{color:#9bc7ad}
+.app-shell .side-brand{color:#f4fff6}
+.app-shell .side-brand i{color:#a8d77d}
+.app-shell .nav-item{
+  color:#c1d8cb;
+  border:1px solid transparent;
+  transition:background .18s ease,border-color .18s ease,color .18s ease,transform .18s ease;
+}
+.app-shell .nav-item:hover{
+  background:rgba(255,255,255,.09);
+  border-color:rgba(183,224,173,.16);
+  color:#fff;
+  transform:translateX(2px);
+}
+.app-shell .nav-item.selected{
+  background:linear-gradient(110deg,#287a53 0%,#3b8b5b 100%);
+  border-color:rgba(198,235,151,.38);
+  color:#fff;
+  box-shadow:inset 3px 0 #c4e88b,0 6px 16px rgba(3,29,19,.2);
+}
+.app-shell .nav-count{background:#ffffff22;color:#efffe9;border:1px solid #ffffff1c}
+.app-shell .side-bottom{border-color:#ffffff20}
+.app-shell .store-mini{background:#ffffff0c;color:#bfe58f}
+.app-shell .store-mini b{color:#f6fff7}
+.app-shell>.main-area{background:transparent}
+.app-shell .dash-top{
+  background:rgba(255,255,255,.94);
+  border-bottom:1px solid #e2ebe3;
+  box-shadow:0 3px 12px rgba(24,63,43,.035);
+  backdrop-filter:blur(14px);
+}
+.app-shell .dash-top small{color:#648374}
+.app-shell .role-pill{background:#edf6e9;color:#286443;border-color:#d7e9d1}
+.app-shell .avatar{background:linear-gradient(145deg,#c5e99a,#8dc66b);color:#173c2b;box-shadow:0 3px 10px #356b3420}
+.app-shell .page-heading h1{color:#17392f}
+.app-shell .page-heading p{color:#71877b}
+.app-shell .date-label{color:#4f8068}
+.app-shell .stat-card,.app-shell .panel,.app-shell .product-catalog-card{
+  background:linear-gradient(155deg,#fff 0%,#fbfdfb 100%);
+  border-color:#e1ebe2;
+  box-shadow:0 5px 18px rgba(25,65,43,.055);
+}
+.app-shell .stat-card:after{background:linear-gradient(180deg,#b5dc82,#4d956c)}
+.app-shell .stat-top{color:#627c6e}
+.app-shell .stat-top svg{color:#4d9067}
+.app-shell .stat-card>strong{color:#173d31}
+.app-shell .stat-card>small{color:#82958a}
+.app-shell .panel-head h2,.app-shell .product-catalog-heading h2{color:#214638}
+.app-shell .panel-head p,.app-shell .product-catalog-heading p{color:#819388}
+.app-shell .primary-btn,.app-shell .submit{
+  background:linear-gradient(135deg,#2d8055 0%,#216746 100%);
+  color:#fff;
+  border:1px solid #216746;
+  box-shadow:0 4px 12px rgba(35,111,72,.18);
+}
+.app-shell .primary-btn:hover,.app-shell .submit:not(:disabled):hover{filter:brightness(1.08);box-shadow:0 7px 16px rgba(35,111,72,.24)}
+.app-shell .text-btn{color:#287451}
+.app-shell input,.app-shell select,.app-shell textarea,.app-shell .search-box,.app-shell .input{
+  border-color:#dce8de;
+  background-color:#fff;
+  color:#29463a;
+}
+.app-shell input:focus,.app-shell select:focus,.app-shell textarea:focus,.app-shell .search-box:focus-within,.app-shell .input:focus-within{
+  border-color:#65a878;
+  box-shadow:0 0 0 3px rgba(101,168,120,.15);
+  outline:none;
+}
+.app-shell table th{background:#f3f8f3;color:#668273;border-bottom-color:#e2ebe3}
+.app-shell table td{color:#526b5d;border-bottom-color:#edf2ed}
+.app-shell table td b{color:#244638}
+.app-shell .workspace-switcher{border-color:#dce8de;background:#fff;color:#28503d}
+.app-shell .workspace-switcher:focus{outline-color:#5d9b70}
+.app-shell .dashboard-workspace-role{background:#eff7e8;color:#397047;border-color:#d7e9cd}
+.app-shell .inline-notice{border-color:#d5e8d5;background:#f1f8ed;color:#386b48}
+.app-shell .empty-state,.app-shell .calm-state{background:#f7faf6;border-color:#e3ece3}
+@media(max-width:760px){
+ .app-shell>.sidebar{background:linear-gradient(180deg,#0b3029 0%,#174c3a 100%)}
+ .app-shell .dash-top{background:rgba(255,255,255,.97)}
+}
