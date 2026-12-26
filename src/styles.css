@@ -467,3 +467,11 @@ button,input,select,textarea{font-size:inherit}
 .app-shell .alert-row{background:#fff9eb;border-color:#f1e4c4}
 .app-shell .empty-state,.app-shell .calm-state{background:linear-gradient(145deg,#f8fff7,#edf8ed);border-color:#d5e9d5}
 @media(max-width:760px){.app-shell .stats-grid{gap:11px}.app-shell .stat-card{padding:14px}.app-shell .stat-card>strong{font-size:21px}.app-shell .stat-top svg{width:30px;height:30px;padding:7px}}
+
+
+/* Accounting workspace */
+.app-shell .accounting-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.app-shell .accounting-account-type{display:inline-flex;align-items:center;border-radius:999px;padding:5px 9px;background:#edf8e9;color:#267344;font-size:11px;font-weight:800}
+.app-shell .accounting-journal-empty{display:grid;justify-items:center;gap:8px;text-align:center;padding:30px 18px;border:1px dashed #d5e8d4;border-radius:14px;background:linear-gradient(145deg,#f8fff7,#edf8ed);color:#668071}
+.app-shell .accounting-journal-empty svg{color:#6ba878}
+@media(max-width:760px){.app-shell .accounting-summary{grid-template-columns:1fr}}
