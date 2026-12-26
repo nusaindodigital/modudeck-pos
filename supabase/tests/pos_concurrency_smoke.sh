@@ -19,6 +19,7 @@ cleanup_stale_sql=$(cat <<'SQL'
 do $cleanup$
 declare
   p record;
+  sh record;
 begin
   for p in
     select id,workspace_id,created_at
@@ -42,28 +43,20 @@ begin
     where id in (select si.sale_id from public.sale_items si where si.product_id=p.id);
     delete from public.products where id=p.id;
 
-    delete from public.cash_shifts
-    where workspace_id=p.workspace_id
-      and status='open'
-      and opening_cash=0
-      and opened_at >= p.created_at
-      and opened_at < p.created_at + interval '2 minutes'
-      and not exists (
-        select 1 from public.sales s where s.shift_id=cash_shifts.id
-      )
-      and not exists (
-        select 1 from public.expenses e where e.shift_id=cash_shifts.id
-      );
-    delete from public.activity_audit_log
-    where record_id=p.id
-       or record_id in (
-         select id from public.cash_shifts
-         where workspace_id=p.workspace_id
-           and status='open'
-           and opening_cash=0
-           and opened_at >= p.created_at
-           and opened_at < p.created_at + interval '2 minutes'
-       );
+    for sh in
+      select id from public.cash_shifts cs
+      where cs.workspace_id=p.workspace_id
+        and cs.status='open'
+        and cs.opening_cash=0
+        and cs.opened_at >= p.created_at
+        and cs.opened_at < p.created_at + interval '2 minutes'
+        and not exists (select 1 from public.sales s where s.shift_id=cs.id)
+        and not exists (select 1 from public.expenses e where e.shift_id=cs.id)
+    loop
+      delete from public.cash_shifts where id=sh.id;
+      delete from public.activity_audit_log where record_id=sh.id;
+    end loop;
+    delete from public.activity_audit_log where record_id=p.id;
   end loop;
 end
 $cleanup$;
