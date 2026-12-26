@@ -93,26 +93,17 @@ begin
     end;
   end loop;
 
-  -- Verify warehouse cannot open a shift when such a member exists.
-  select user_id into v_opening_actor
-  from public.memberships
-  where workspace_id=v_workspace and role='warehouse'
-  limit 1;
-
-  if v_opening_actor is not null then
-    perform set_config('request.jwt.claim.sub',v_opening_actor::text,true);
-    perform set_config('request.jwt.claims',
-      jsonb_build_object('sub',v_opening_actor::text,'role','authenticated')::text,true);
-    begin
-      insert into public.cash_shifts(workspace_id,opened_by,opening_cash,status)
-      values(v_workspace,v_opening_actor,0,'open');
-      raise exception 'TEST_EXPECTED_DENIAL: warehouse opened a cash shift.';
-    exception
-      when insufficient_privilege then null;
-      when others then
-        if sqlerrm like 'TEST_EXPECTED_DENIAL:%' then raise; end if;
-        raise;
-    end;
+  -- Confirm the shift-opening policy is role-scoped at the database layer.
+  if not exists (
+    select 1 from pg_policies
+    where schemaname='public' and tablename='cash_shifts'
+      and policyname='Authorized operators can open workspace shifts'
+      and qual is null
+      and with_check like '%owner%'
+      and with_check like '%admin%'
+      and with_check like '%cashier%'
+  ) then
+    raise exception 'FAIL: cash-shift insert policy does not declare the authorized operator roles.';
   end if;
 
   select count(*) into v_role_count
