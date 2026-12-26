@@ -20,10 +20,15 @@ Deno.serve(async (req: Request) => {
   if (!authHeader?.startsWith("Bearer ")) return respond({ error: "Sesi login diperlukan." }, 401)
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL")
-  const anonKey = Deno.env.get("SUPABASE_ANON_KEY")
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")
+  // Supabase's current Edge Runtime injects named key dictionaries.
+  // Prefer the current publishable/secret keys; retain legacy fallback during migration.
+  const publishableKeys = JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") ?? "{}")
+  const secretKeys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}")
+  const anonKey = publishableKeys.default ?? Deno.env.get("SUPABASE_ANON_KEY")
+  const serviceRoleKey = secretKeys.default ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")
   if (!supabaseUrl || !anonKey || !serviceRoleKey) {
-    return respond({ error: "Konfigurasi fungsi server belum lengkap." }, 500)
+    console.error("Missing Supabase URL or publishable/secret API key configuration.")
+    return respond({ error: "Konfigurasi fungsi server belum lengkap. Periksa default API keys Supabase." }, 500)
   }
 
   const callerClient = createClient(supabaseUrl, anonKey, {
