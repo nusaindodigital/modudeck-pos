@@ -298,7 +298,19 @@ export default function App() {
       },
     })
     if (error) {
-      setNotice(error.message || 'Undangan gagal dikirim. Pastikan fungsi undangan sudah dipasang di Supabase.')
+      let detail = error.message || 'Undangan gagal dikirim.'
+      // FunctionsHttpError keeps the actual Edge Function response in error.context.
+      // Surface its status and response body instead of the generic non-2xx message.
+      const context = (error as { context?: Response }).context
+      if (context && typeof context.clone === 'function') {
+        try {
+          const responseBody = await context.clone().text()
+          detail = `HTTP ${context.status}: ${responseBody || detail}`
+        } catch {
+          detail = `HTTP ${context.status}: ${detail}`
+        }
+      }
+      setNotice(detail)
     } else if (data?.error) {
       setNotice(data.error)
     } else {
