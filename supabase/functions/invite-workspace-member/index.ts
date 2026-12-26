@@ -111,6 +111,28 @@ Deno.serve(async (req: Request) => {
 
   const action = body.action ?? "invite"
 
+  if (action === "list_members") {
+    if (callerMembership.role !== "owner") {
+      return respond({ error: "Hanya Owner yang dapat melihat email anggota." }, 403)
+    }
+    const { data: workspaceMembers, error: membersError } = await adminClient
+      .from("memberships")
+      .select("user_id")
+      .eq("workspace_id", workspaceId)
+    if (membersError) return respond({ error: "Gagal mengambil daftar anggota.", detail: membersError.message }, 500)
+    const memberIds = (workspaceMembers ?? []).map((member) => member.user_id)
+    const emails: Record<string, string> = {}
+    for (let page = 1; page <= 20; page++) {
+      const { data: usersPage, error: usersError } = await adminClient.auth.admin.listUsers({ page, perPage: 1000 })
+      if (usersError) return respond({ error: "Gagal mengambil email akun.", detail: usersError.message }, 500)
+      for (const account of usersPage.users) {
+        if (memberIds.includes(account.id) && account.email) emails[account.id] = account.email
+      }
+      if (usersPage.users.length < 1000 || memberIds.every((id) => emails[id])) break
+    }
+    return respond({ success: true, emails })
+  }
+
   if (action === "update_member") {
     if (callerMembership.role !== "owner") {
       return respond({ error: "Hanya Owner yang dapat mengubah profil dan role anggota." }, 403)
