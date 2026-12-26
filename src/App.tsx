@@ -104,11 +104,14 @@ export default function App() {
   const [memberRole, setMemberRole] = useState<'admin'|'cashier'|'warehouse'>('cashier')
   const [memberSaving, setMemberSaving] = useState(false)
   const [memberResetting, setMemberResetting] = useState<string | null>(null)
+  const [recoveryMode, setRecoveryMode] = useState(false)
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmNewPassword, setConfirmNewPassword] = useState('')
 
   useEffect(() => {
     if (!supabase) return
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next))
+    const { data } = supabase.auth.onAuthStateChange((event, next) => { if (event === 'PASSWORD_RECOVERY') setRecoveryMode(true); setSession(next) })
     return () => data.subscription.unsubscribe()
   }, [])
 
@@ -407,6 +410,24 @@ export default function App() {
     setNotice(error ? error.message : 'Tautan pemulihan password telah dikirim jika email terdaftar.')
     setBusy(false)
   }
+  async function completePasswordReset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || busy) return
+    if (newPassword.length < 12) { setNotice('Password baru minimal 12 karakter.'); return }
+    if (newPassword !== confirmNewPassword) { setNotice('Konfirmasi password tidak sama.'); return }
+    setBusy(true)
+    setNotice('')
+    const { error } = await supabase.auth.updateUser({ password: newPassword })
+    if (error) setNotice(error.message)
+    else {
+      setNotice('Password berhasil diperbarui. Silakan masuk menggunakan password baru.')
+      setRecoveryMode(false)
+      setNewPassword('')
+      setConfirmNewPassword('')
+      await supabase.auth.signOut()
+    }
+    setBusy(false)
+  }
   async function signOut() { if (!supabase) return; await supabase.auth.signOut(); setWorkspace(null); setProducts([]) }
   function openNewProduct() {
     setEditing(null); setProductForm({ name: '', sku: '', category: '', price: '', cost: '', stock: '0' }); setFormError(''); setModal(true)
@@ -510,6 +531,8 @@ export default function App() {
     anchor.href = url; anchor.download = 'modudeck-laporan-' + reportStart + '-sd-' + reportEnd + '.csv'
     anchor.click(); URL.revokeObjectURL(url)
   }
+
+  if (recoveryMode) return <main className="shell"><header className="top"><a className="brand" href="/"><span className="mark"><ShoppingBag size={21}/></span>MODUDECK <i>POS</i></a><span className="tag"><b/> PEMULIHAN AKUN</span></header><section className="hero"><div className="intro"><div className="eyebrow"><LockKeyhole size={14}/> PEMULIHAN AKUN AMAN</div><h1>Buat password<br/><em>baru.</em></h1><p>Atur ulang password akun MODUDECK POS kamu. Gunakan password yang kuat dan jangan membagikannya kepada siapa pun.</p></div><div className="auth"><div className="authbrand"><span className="mark"><ShoppingBag size={18}/></span> MODUDECK POS</div><div className="kicker">RESET PASSWORD</div><h2>Password baru</h2><p className="sub">Buat password baru untuk melanjutkan masuk ke toko.</p><form onSubmit={completePasswordReset}><label>Password baru<div className="input"><LockKeyhole/><input required minLength={12} type="password" autoComplete="new-password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} placeholder="Minimal 12 karakter"/></div></label><label>Ulangi password baru<div className="input"><LockKeyhole/><input required minLength={12} type="password" autoComplete="new-password" value={confirmNewPassword} onChange={e=>setConfirmNewPassword(e.target.value)} placeholder="Ulangi password baru"/></div></label><button className="submit" disabled={!isSupabaseConfigured||busy}>{busy?'Menyimpan...':'Simpan password baru'} <ArrowRight size={17}/></button>{notice&&<p className="notice" role="status">{notice}</p>}</form><div className="secure"><LockKeyhole size={13}/> Password hanya diketahui pemilik akun.</div></div><div className="under"><Check size={14}/> Tautan reset hanya dapat digunakan melalui email terdaftar</div></section><footer><span>© 2026 MODUDECK POS</span><span>Simple tools. Better business.</span></footer></main>
 
   if (session) return <main className="app-shell">
     <aside className="sidebar"><a className="side-brand" href="#"><span className="mark"><ShoppingBag size={20}/></span><span>MODUDECK <i>POS</i></span></a><div className="side-label">MENU UTAMA</div><nav>{nav.map(item => { const Icon = item.icon; return <button key={item.id} className={page === item.id ? 'nav-item selected' : 'nav-item'} onClick={() => { setPage(item.id); setSearch('') }}><Icon size={18}/>{item.label}{item.id === 'products' && <span className="nav-count">{products.length}</span>}</button> })}</nav><div className="side-bottom"><div className="store-mini"><Store size={17}/><span><b>{workspace?.name || 'Memuat toko...'}</b><small>Workspace toko</small></span></div><button className="nav-item" onClick={signOut}><LogOut size={18}/>Keluar</button></div></aside>
