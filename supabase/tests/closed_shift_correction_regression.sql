@@ -102,10 +102,15 @@ begin
     raise exception 'FAIL: jurnal sumber tidak berubah menjadi reversed.';
   end if;
 
-  select count(*),min(id) into v_reversal_count,v_reversal_journal_id
+  select count(*) into v_reversal_count
   from public.journal_entries
   where workspace_id=v_workspace_id and source_type='sale_void'
     and source_id=v_sale_id and status='posted';
+  select id into v_reversal_journal_id
+  from public.journal_entries
+  where workspace_id=v_workspace_id and source_type='sale_void'
+    and source_id=v_sale_id and status='posted'
+  limit 1;
 
   if v_reversal_count <> 1 or v_reversal_journal_id is null then
     raise exception 'FAIL: harus ada tepat satu jurnal pembalik posted; ditemukan %.',v_reversal_count;
