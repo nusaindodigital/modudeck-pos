@@ -205,3 +205,21 @@ button,input,select,textarea{font-size:inherit}
  .app-shell .stat-card{padding:12px}
  .app-shell .product-catalog-info h3{font-size:11px}
 }
+
+
+/* Workspace-specific theme tokens */
+.app-shell .nav-item.selected {
+  background: linear-gradient(135deg, var(--md-primary, #166534), color-mix(in srgb, var(--md-primary, #166534) 78%, #ffffff));
+}
+.app-shell .primary-btn,
+.app-shell .submit {
+  background: var(--md-primary, #166534);
+}
+.app-shell .primary-btn:hover,
+.app-shell .submit:hover {
+  filter: brightness(1.08);
+}
+.app-shell .dashboard-workspace-role,
+.app-shell .stock {
+  border-color: color-mix(in srgb, var(--md-accent, #84cc16) 40%, transparent);
+}
