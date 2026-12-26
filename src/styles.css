@@ -400,3 +400,70 @@ button,input,select,textarea{font-size:inherit}
 .app-shell .dash-footer{color:#8a9a90;border-top:1px solid #e5ede5}
 .app-shell button:focus-visible,.app-shell a:focus-visible{outline:3px solid rgba(92,159,105,.35);outline-offset:2px}
 @media(max-width:760px){.app-shell .cashier-products,.app-shell .cart-panel,.app-shell .settings-panel{padding:14px;border-radius:14px}.app-shell .product-modal,.app-shell .receipt-modal{border-radius:15px}.app-shell .modal-head{padding:14px 15px}.app-shell .report-filter-panel{padding:13px}}
+
+
+/* Reference-inspired Lontar Sewu theme: vivid emerald, fresh mint and colorful KPI accents */
+.app-shell{background:linear-gradient(135deg,#f0fbf4 0%,#eaf7ef 48%,#f7fbf7 100%);color:#163d2d}
+.app-shell>.sidebar{background:radial-gradient(ellipse at 10% 92%,rgba(54,166,69,.24),transparent 34%),linear-gradient(180deg,#003f2d 0%,#064b32 48%,#003b2b 100%);border-right:1px solid rgba(255,255,255,.1);box-shadow:8px 0 30px rgba(0,48,29,.14)}
+.app-shell .side-brand{color:#f4fff5}
+.app-shell .side-label{color:#b4d6c1}
+.app-shell .nav-item{height:46px;border-radius:13px;color:#e0f1e5;font-weight:600}
+.app-shell .nav-item:hover{background:rgba(255,255,255,.12);color:#fff;transform:translateX(2px)}
+.app-shell .nav-item.selected{background:linear-gradient(105deg,#18b93c 0%,#62d927 100%);color:#fff;border:1px solid rgba(198,255,158,.6);box-shadow:inset 0 1px rgba(255,255,255,.25),0 5px 16px rgba(28,174,48,.28)}
+.app-shell .nav-count{background:#24b83d;color:#fff;border:1px solid rgba(255,255,255,.24)}
+.app-shell>.main-area{background:transparent}
+.app-shell .dash-top{background:rgba(255,255,255,.94);border-bottom:1px solid #dceee1;box-shadow:0 4px 15px rgba(18,78,44,.06);backdrop-filter:blur(14px)}
+.app-shell .dash-top small{color:#39704f}
+.app-shell .role-pill{background:#e9f9e8;color:#1e743d;border:1px solid #c9eacb}
+.app-shell .avatar{background:linear-gradient(145deg,#a8f06c,#34c34e);color:#06472b}
+.app-shell .dash-content{max-width:1600px}
+.app-shell .page-heading h1{color:#103e2b;letter-spacing:-1.4px}
+.app-shell .page-heading p{color:#617e6c}
+.app-shell .date-label{color:#228444}
+.app-shell .dashboard-workspace-banner{border-color:#d0e8d5;box-shadow:0 8px 22px rgba(14,91,45,.11);background-color:#dff2df}
+.app-shell .dashboard-workspace-caption{margin-top:2px}
+.app-shell .dashboard-workspace-caption strong{color:#174c31}
+.app-shell .stats-grid{gap:16px}
+.app-shell .stat-card{border:1px solid #e0eee2;border-radius:17px;background:linear-gradient(145deg,#fff 0%,#fbfffb 100%);box-shadow:0 6px 18px rgba(19,75,41,.08);padding:19px 20px}
+.app-shell .stat-card:after{width:4px;border-radius:0 5px 5px 0;background:linear-gradient(180deg,#8ce64e,#18a84b)}
+.app-shell .stat-top{display:flex;align-items:center;justify-content:space-between;color:#526f5e;font-size:12px;font-weight:700}
+.app-shell .stat-top svg{width:34px;height:34px;padding:8px;border-radius:50%;color:#fff;background:linear-gradient(145deg,#20b849,#087b3d);box-shadow:0 4px 10px rgba(17,147,62,.2)}
+.app-shell .dashboard-stats .stat-card:nth-child(2) .stat-top svg{background:linear-gradient(145deg,#36b8ff,#1683df);box-shadow:0 4px 10px rgba(22,131,223,.2)}
+.app-shell .dashboard-stats .stat-card:nth-child(3) .stat-top svg{background:linear-gradient(145deg,#ffc34d,#f08a13);box-shadow:0 4px 10px rgba(240,138,19,.2)}
+.app-shell .dashboard-stats .stat-card:nth-child(4) .stat-top svg{background:linear-gradient(145deg,#bd70f4,#8142d9);box-shadow:0 4px 10px rgba(129,66,217,.2)}
+.app-shell .stat-card>strong{color:#153f2b;font-size:26px;font-weight:800}
+.app-shell .stat-card>small{color:#748b7b}
+.app-shell .dashboard-visual-grid{gap:17px}
+.app-shell .panel{border:1px solid #e0eee2;border-radius:17px;background:linear-gradient(150deg,#fff 0%,#fcfffc 100%);box-shadow:0 6px 18px rgba(19,75,41,.065)}
+.app-shell .panel-head h2{color:#174a30;font-size:15px}
+.app-shell .panel-head p{color:#718978}
+.app-shell .dashboard-chart-icon{background:#e8f9e7;color:#159345;border-radius:12px;padding:9px}
+.app-shell .dashboard-chart-total strong{color:#123e2b}
+.app-shell .dashboard-chart-total span{color:#78907e}
+.app-shell .dashboard-bars{padding-top:8px}
+.app-shell .dashboard-bar-track{background:linear-gradient(180deg,#f0f8f0,#e8f3e9);border-radius:9px}
+.app-shell .dashboard-bars .dashboard-bar{background:linear-gradient(180deg,#83e64c 0%,#16a34a 100%);border-radius:8px 8px 3px 3px;box-shadow:0 3px 9px rgba(27,161,69,.18)}
+.app-shell .dashboard-bar-column b{color:#3e7651}
+.app-shell .inventory-highlight{background:linear-gradient(110deg,#effbe9,#e3f5df);border:1px solid #d9edd4;border-radius:13px}
+.app-shell .inventory-highlight strong{color:#237340}
+.app-shell .inventory-highlight.secondary{background:linear-gradient(110deg,#eef8ff,#e3f1ff);border-color:#d9e9f7}
+.app-shell .inventory-highlight.secondary strong{color:#2873ad}
+.app-shell .dashboard-link{color:#168443;font-weight:800}
+.app-shell .dashboard-product-placeholder{background:#eef8eb;color:#36834d;border:1px solid #dcebd8}
+.app-shell .dashboard-product-row{border-bottom:1px solid #edf4ed}
+.app-shell .dashboard-product-meta b{color:#1b6c3b}
+.app-shell .primary-btn,.app-shell .submit{background:linear-gradient(110deg,#18a84b,#51cf35);color:#fff;border:1px solid #20a94a;box-shadow:0 5px 14px rgba(30,169,70,.2)}
+.app-shell .primary-btn:hover,.app-shell .submit:not(:disabled):hover{filter:brightness(1.06);box-shadow:0 8px 18px rgba(30,169,70,.27)}
+.app-shell .text-btn{color:#168344}
+.app-shell .product-overview-icon{background:linear-gradient(145deg,#e1f8df,#c9efc8);color:#18823d}
+.app-shell .product-overview-icon.warning{background:linear-gradient(145deg,#fff4d9,#ffe6a8);color:#b9790d}
+.app-shell .product-overview-icon.danger{background:linear-gradient(145deg,#ffe9e6,#ffd2ca);color:#c45142}
+.app-shell .product-overview-icon.value{background:linear-gradient(145deg,#e8f2ff,#d3e5ff);color:#3978c5}
+.app-shell .product-catalog-category{background:#edf9eb;color:#278047;border-color:#d9eed7}
+.app-shell .product-catalog-price strong{color:#176c3b}
+.app-shell .cashier-product:focus-visible,.app-shell .nav-item:focus-visible{outline:3px solid rgba(90,211,87,.42);outline-offset:2px}
+.app-shell .quick-actions button{background:linear-gradient(145deg,#f2fbef,#e9f7e6);border-color:#d9ecd5;color:#247642}
+.app-shell .quick-actions button:hover{background:#e0f4dc;border-color:#b8dfb3}
+.app-shell .alert-row{background:#fff9eb;border-color:#f1e4c4}
+.app-shell .empty-state,.app-shell .calm-state{background:linear-gradient(145deg,#f8fff7,#edf8ed);border-color:#d5e9d5}
+@media(max-width:760px){.app-shell .stats-grid{gap:11px}.app-shell .stat-card{padding:14px}.app-shell .stat-card>strong{font-size:21px}.app-shell .stat-top svg{width:30px;height:30px;padding:7px}}
