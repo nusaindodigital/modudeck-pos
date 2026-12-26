@@ -44,13 +44,15 @@ Deno.serve(async (req: Request) => {
 
   // Service-role writes do not carry auth.uid() into PostgreSQL triggers.
   // Record the verified caller explicitly for membership changes.
-  const recordMembershipAudit = async (membership: { id: string; workspace_id: string; user_id: string; role: string; created_at: string }) => {\n    const { data: actorProfile } = await adminClient.from("profiles").select("full_name").eq("id", callerId).maybeSingle()
+  const recordMembershipAudit = async (membership: { id: string; workspace_id: string; user_id: string; role: string; created_at: string }) => {
+    const { data: actorProfile } = await adminClient.from("profiles").select("full_name").eq("id", callerId).maybeSingle()
     const { error } = await adminClient.from("activity_audit_log").insert({
       workspace_id: membership.workspace_id,
       table_name: "memberships",
       record_id: membership.id,
       action: "INSERT",
       actor_id: callerId,
+      actor_name_snapshot: actorProfile?.full_name ?? userData.user.email ?? "Pengguna",
       old_data: null,
       new_data: membership,
     })
