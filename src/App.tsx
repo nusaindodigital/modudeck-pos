@@ -225,12 +225,8 @@ export default function App() {
 
     if (error.message.includes('Shift transaksi sudah ditutup')) {
       const confirmed = window.confirm(
-        'Transaksi ini berasal dari shift yang sudah ditutup. Lanjutkan melalui KOREKSI RESMI?
-
-' +
-        'Shift yang sudah ditutup dan angka kas finalnya tidak akan diubah. Stok akan dikembalikan dan koreksi dicatat di audit trail.
-
-' +
+        'Transaksi ini berasal dari shift yang sudah ditutup. Lanjutkan melalui KOREKSI RESMI?\n\n' +
+        'Shift yang sudah ditutup dan angka kas finalnya tidak akan diubah. Stok akan dikembalikan dan koreksi dicatat di audit trail.\n\n' +
         'Pastikan dana transaksi benar-benar sudah dikembalikan kepada pelanggan sebelum memilih OK.'
       )
       if (!confirmed) {
@@ -240,9 +236,7 @@ export default function App() {
       }
 
       const refundConfirmed = window.confirm(
-        'KONFIRMASI PENGEMBALIAN DANA
-
-' +
+        'KONFIRMASI PENGEMBALIAN DANA\n\n' +
         'Apakah dana transaksi ini benar-benar sudah dikembalikan kepada pelanggan melalui metode pembayaran yang sesuai?'
       )
       if (!refundConfirmed) {
@@ -478,8 +472,7 @@ export default function App() {
         return ['Penjualan',sale.invoice_no,new Date(sale.created_at).toLocaleString('id-ID'),sale.payment_method,'',sale.subtotal,sale.discount,sale.total,cost,Number(sale.total)-cost]
       }),
       ...activeExpenses.map(expense => ['Pengeluaran','',expense.expense_date,expense.category,expense.description,'','',expense.amount,'',''])]
-    const csv = rows.map(row => row.map(value => '"' + String(value ?? '').replace(/"/g, '""') + '"').join(',')).join('\r
-')
+    const csv = rows.map(row => row.map(value => '"' + String(value ?? '').replace(/"/g, '""') + '"').join(',')).join('\r\n')
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
