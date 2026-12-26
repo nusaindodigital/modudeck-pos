@@ -475,3 +475,43 @@ button,input,select,textarea{font-size:inherit}
 .app-shell .accounting-journal-empty{display:grid;justify-items:center;gap:8px;text-align:center;padding:30px 18px;border:1px dashed #d5e8d4;border-radius:14px;background:linear-gradient(145deg,#f8fff7,#edf8ed);color:#668071}
 .app-shell .accounting-journal-empty svg{color:#6ba878}
 @media(max-width:760px){.app-shell .accounting-summary{grid-template-columns:1fr}}
+
+
+/* MODUDECK readability pass — larger, clearer typography across app pages */
+.app-shell{font-size:15px}
+.app-shell .side-label,.app-shell .date-label{font-size:11px;letter-spacing:1.25px}
+.app-shell .nav-item{font-size:14px;height:46px;gap:13px}
+.app-shell .nav-count{font-size:11px}
+.app-shell .side-brand{font-size:17px}
+.app-shell .store-mini b{font-size:13px}
+.app-shell .store-mini small{font-size:11px}
+.app-shell .dash-top small{font-size:11px}
+.app-shell .role-pill{font-size:11px;padding:7px 11px}
+.app-shell .page-heading h1{font-size:clamp(27px,2.5vw,34px)}
+.app-shell .page-heading p{font-size:14px;line-height:1.65}
+.app-shell .panel-head h2{font-size:18px}
+.app-shell .panel-head p,.app-shell .panel p{font-size:13px;line-height:1.6}
+.app-shell label,.app-shell form label{font-size:13px}
+.app-shell input,.app-shell select,.app-shell textarea{font-size:14px}
+.app-shell button{font-size:13px}
+.app-shell .primary-btn,.app-shell .secondary-btn,.app-shell .text-btn{font-size:13px}
+.app-shell table{font-size:13px}
+.app-shell th{font-size:11px;letter-spacing:.7px}
+.app-shell td{font-size:13px;line-height:1.55}
+.app-shell td small,.app-shell .hint,.app-shell .empty-state span{font-size:12px;line-height:1.55}
+.app-shell .stat-card .stat-top{font-size:13px}
+.app-shell .stat-card strong{font-size:27px}
+.app-shell .stat-card small{font-size:12px;line-height:1.5}
+.app-shell .dashboard-workspace-caption small{font-size:11px}
+.app-shell .dashboard-workspace-caption strong{font-size:16px}
+.app-shell .dashboard-workspace-caption span{font-size:12px}
+.app-shell .form-error,.app-shell .form-success,.app-shell .inline-notice{font-size:13px;line-height:1.55}
+.app-shell .setting-row{font-size:14px}
+.app-shell .setting-row span{font-size:13px}
+.app-shell .dash-footer{font-size:12px}
+@media(max-width:760px){
+ .app-shell .nav-item{font-size:13px}
+ .app-shell .dash-content{padding:22px 16px}
+ .app-shell .page-heading h1{font-size:27px}
+ .app-shell table{min-width:680px}
+}
