@@ -15,6 +15,10 @@ on:
       - "supabase/tests/**"
       - ".github/workflows/void-journal-regression.yml"
 
+concurrency:
+  group: modudeck-pos-database-regression
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -88,3 +92,9 @@ jobs:
           SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/role_boundary_regression.sql
+
+      - name: Run two-session concurrent checkout smoke test
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          bash supabase/tests/pos_concurrency_smoke.sh
