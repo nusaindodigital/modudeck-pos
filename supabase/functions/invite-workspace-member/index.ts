@@ -42,6 +42,21 @@ Deno.serve(async (req: Request) => {
   if (userError || !userData.user) return respond({ error: "Sesi login tidak valid." }, 401)
   const callerId = userData.user.id
 
+  // Service-role writes do not carry auth.uid() into PostgreSQL triggers.
+  // Record the verified caller explicitly for membership changes.
+  const recordMembershipAudit = async (membership: { id: string; workspace_id: string; user_id: string; role: string; created_at: string }) => {
+    const { error } = await adminClient.from("activity_audit_log").insert({
+      workspace_id: membership.workspace_id,
+      table_name: "memberships",
+      record_id: membership.id,
+      action: "INSERT",
+      actor_id: callerId,
+      old_data: null,
+      new_data: membership,
+    })
+    return error
+  }
+
   let body: { action?: string; workspace_id?: string; email?: string; full_name?: string; role?: string; password?: string }
   try {
     body = await req.json()
@@ -113,14 +128,21 @@ Deno.serve(async (req: Request) => {
       return respond({ error: createError?.message ?? "Akun gagal dibuat." }, 400)
     }
 
-    const { error: membershipInsertError } = await adminClient.from("memberships").insert({
+    const { data: membership, error: membershipInsertError } = await adminClient.from("memberships").insert({
       workspace_id: workspaceId,
       user_id: created.user.id,
       role,
-    })
-    if (membershipInsertError) {
+    }).select("id,workspace_id,user_id,role,created_at").single()
+    if (membershipInsertError || !membership) {
       await adminClient.auth.admin.deleteUser(created.user.id)
-      return respond({ error: "Akun tidak jadi dibuat karena keanggotaan workspace gagal disimpan. Perubahan akun sudah dibatalkan.", detail: membershipInsertError.message }, 500)
+      return respond({ error: "Akun tidak jadi dibuat karena keanggotaan workspace gagal disimpan. Perubahan akun sudah dibatalkan.", detail: membershipInsertError?.message ?? "Data keanggotaan tidak dikembalikan." }, 500)
+    }
+    const auditError = await recordMembershipAudit(membership)
+    if (auditError) {
+      await adminClient.from("memberships").delete().eq("id", membership.id)
+      await adminClient.auth.admin.deleteUser(created.user.id)
+      console.error("membership_audit_failed", { code: auditError.code, message: auditError.message })
+      return respond({ error: "Akun dibatalkan karena riwayat aktivitas gagal dicatat.", detail: auditError.message }, 500)
     }
 
     return respond({
@@ -161,17 +183,24 @@ Deno.serve(async (req: Request) => {
     return respond({ error: inviteError?.message ?? "Undangan email gagal dibuat." }, 400)
   }
 
-  const { error: insertError } = await adminClient.from("memberships").insert({
+  const { data: membership, error: insertError } = await adminClient.from("memberships").insert({
     workspace_id: workspaceId,
     user_id: invited.user.id,
     role,
-  })
-  if (insertError) {
+  }).select("id,workspace_id,user_id,role,created_at").single()
+  if (insertError || !membership) {
     return respond({
       error: "Email undangan sudah dikirim, tetapi penambahan anggota gagal. Hubungi Owner sebelum mengirim undangan ulang.",
       invited_user_id: invited.user.id,
-      detail: insertError.message,
+      detail: insertError?.message ?? "Data keanggotaan tidak dikembalikan.",
     }, 500)
+  }
+  const auditError = await recordMembershipAudit(membership)
+  if (auditError) {
+    await adminClient.from("memberships").delete().eq("id", membership.id)
+    await adminClient.auth.admin.deleteUser(invited.user.id)
+    console.error("membership_audit_failed", { code: auditError.code, message: auditError.message })
+    return respond({ error: "Undangan dibatalkan karena riwayat aktivitas gagal dicatat.", detail: auditError.message }, 500)
   }
 
   return respond({
