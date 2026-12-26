@@ -63,18 +63,27 @@ Deno.serve(async (req: Request) => {
 
   const { data: callerMembership, error: membershipError } = await adminClient
     .from("memberships")
-    .select("role")
+    .select("workspace_id,user_id,role")
     .eq("workspace_id", workspaceId)
     .eq("user_id", callerId)
     .maybeSingle()
 
+  console.log("invite_membership_check", {
+    workspaceId,
+    callerId,
+    found: Boolean(callerMembership),
+    role: callerMembership?.role ?? null,
+    dbErrorCode: membershipError?.code ?? null,
+    dbError: membershipError?.message ?? null,
+  })
+
   if (membershipError) {
-    console.error("membership_lookup_failed", { code: membershipError.code, message: membershipError.message, workspaceId, callerId })
-    return respond({ error: "Pemeriksaan keanggotaan gagal di database.", detail: membershipError.message }, 500)
+    console.error("membership_lookup_failed", { code: membershipError.code, message: membershipError.message })
+    return respond({ error: "Pemeriksaan keanggotaan gagal di database.", detail: membershipError.message, code: membershipError.code }, 500)
   }
   if (!callerMembership) {
     console.warn("membership_not_found", { workspaceId, callerId })
-    return respond({ error: "Akun Owner tidak ditemukan pada workspace yang dikirim aplikasi.", detail: "workspace_id/user_id tidak cocok." }, 403)
+    return respond({ error: "Akun Owner tidak ditemukan pada workspace yang dikirim aplikasi.", detail: "Tidak ada baris membership yang cocok untuk workspace_id dan user_id tersebut." }, 403)
   }
   if (!["owner", "admin"].includes(callerMembership.role)) {
     return respond({ error: "Hanya Owner atau Admin yang dapat mengundang anggota." }, 403)
