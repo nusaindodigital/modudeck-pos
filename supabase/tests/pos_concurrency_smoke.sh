@@ -3,7 +3,7 @@ set -euo pipefail
 
 : "${SUPABASE_TEST_DB_URL:?SUPABASE_TEST_DB_URL is required; never use production}"
 
-psql_cmd=(psql "$SUPABASE_TEST_DB_URL" --no-psqlrc --set ON_ERROR_STOP=1 --tuples-only --no-align)
+psql_cmd=(psql "$SUPABASE_TEST_DB_URL" --no-psqlrc --set ON_ERROR_STOP=1 --tuples-only --no-align --quiet)
 
 owner_pair="$("${psql_cmd[@]}" --command "select workspace_id::text || '|' || user_id::text from public.memberships where role='owner' order by created_at nulls last limit 1")"
 if [[ -z "$owner_pair" ]]; then
