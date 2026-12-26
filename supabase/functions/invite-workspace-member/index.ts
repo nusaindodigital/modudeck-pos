@@ -57,7 +57,7 @@ Deno.serve(async (req: Request) => {
     return error
   }
 
-  let body: { action?: string; workspace_id?: string; email?: string; full_name?: string; role?: string; password?: string }
+  let body: { action?: string; workspace_id?: string; user_id?: string; email?: string; full_name?: string; role?: string; password?: string }
   try {
     body = await req.json()
   } catch {
