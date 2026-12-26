@@ -24,6 +24,7 @@ type Account = { id: string; code: string; name: string; account_type: 'asset'|'
 type JournalEntry = { id: string; entry_no: string; entry_date: string; description: string; source_type: string|null; status: 'draft'|'posted'|'reversed'; created_at: string }
 const localDateValue = (date: Date) => { const year = date.getFullYear(); const month = String(date.getMonth() + 1).padStart(2, '0'); const day = String(date.getDate()).padStart(2, '0'); return `${year}-${month}-${day}` }
 const monthStartValue = () => { const now = new Date(); return localDateValue(new Date(now.getFullYear(), now.getMonth(), 1)) }
+const APP_URL = 'https://modudeck-pos-neo1.netlify.app'
 const money = (n: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n || 0)
 const auditRecordLabel = (row: ActivityAudit) => {
   const data = row.new_data || row.old_data || {}
@@ -483,7 +484,7 @@ export default function App() {
     setBusy(true); setNotice('')
     try {
       if (mode === 'register') {
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName, store_name: storeName }, emailRedirectTo: window.location.origin } })
+        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName, store_name: storeName }, emailRedirectTo: `${APP_URL}/` } })
         if (error) throw error
         setNotice(data.session ? 'Akun berhasil dibuat.' : 'Pendaftaran diterima. Periksa email untuk konfirmasi, lalu masuk kembali.')
       } else {
@@ -497,7 +498,7 @@ export default function App() {
   async function resetPassword() {
     if (!supabase || !email) { setNotice('Isi alamat email terlebih dahulu.'); return }
     setBusy(true); setNotice('')
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin })
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${APP_URL}/` })
     setNotice(error ? error.message : 'Tautan pemulihan password telah dikirim jika email terdaftar.')
     setBusy(false)
   }
