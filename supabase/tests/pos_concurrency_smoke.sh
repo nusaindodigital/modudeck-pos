@@ -12,6 +12,65 @@ if [[ -z "$owner_pair" ]]; then
 fi
 IFS='|' read -r workspace_id user_id <<< "$owner_pair"
 
+# Recover only fixtures bearing this test's explicit SKU marker. A shift is
+# considered part of a failed fixture only if it opened within two minutes
+# after that marked product and has no remaining sales or expenses.
+cleanup_stale_sql=$(cat <<'SQL'
+do $cleanup$
+declare
+  p record;
+begin
+  for p in
+    select id,workspace_id,created_at
+    from public.products
+    where sku like 'CONCURRENCY-%'
+  loop
+    delete from public.journal_lines
+    where journal_entry_id in (
+      select id from public.journal_entries
+      where source_type in ('sale','sale_void')
+        and source_id in (
+          select si.sale_id from public.sale_items si where si.product_id=p.id
+        )
+    );
+    delete from public.journal_entries
+    where source_type in ('sale','sale_void')
+      and source_id in (
+        select si.sale_id from public.sale_items si where si.product_id=p.id
+      );
+    delete from public.sales
+    where id in (select si.sale_id from public.sale_items si where si.product_id=p.id);
+    delete from public.products where id=p.id;
+
+    delete from public.cash_shifts
+    where workspace_id=p.workspace_id
+      and status='open'
+      and opening_cash=0
+      and opened_at >= p.created_at
+      and opened_at < p.created_at + interval '2 minutes'
+      and not exists (
+        select 1 from public.sales s where s.shift_id=cash_shifts.id
+      )
+      and not exists (
+        select 1 from public.expenses e where e.shift_id=cash_shifts.id
+      );
+    delete from public.activity_audit_log
+    where record_id=p.id
+       or record_id in (
+         select id from public.cash_shifts
+         where workspace_id=p.workspace_id
+           and status='open'
+           and opening_cash=0
+           and opened_at >= p.created_at
+           and opened_at < p.created_at + interval '2 minutes'
+       );
+  end loop;
+end
+$cleanup$;
+SQL
+)
+"${psql_cmd[@]}" --command "$cleanup_stale_sql" >/dev/null
+
 sku="CONCURRENCY-$(date +%s)-$RANDOM"
 product_id=""
 shift_id=""
