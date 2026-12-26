@@ -41,3 +41,9 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
           psql "$SUPABASE_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/automatic_void_journal_regression.sql
+
+      - name: Run read-only accounting integrity audit
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          psql "$SUPABASE_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_integrity_audit.sql
