@@ -338,3 +338,65 @@ button,input,select,textarea{font-size:inherit}
  .app-shell>.sidebar{background:linear-gradient(180deg,#0b3029 0%,#174c3a 100%)}
  .app-shell .dash-top{background:rgba(255,255,255,.97)}
 }
+
+
+/* MODUDECK complete-page polish: consistent premium surfaces and interactions */
+.app-shell .cashier-products,.app-shell .cart-panel,.app-shell .products-panel,.app-shell .settings-panel,.app-shell .report-filter-panel,.app-shell .shift-close-form,.app-shell .expense-form{background:linear-gradient(155deg,#fff 0%,#f9fcf9 100%);border:1px solid #e0eae1;border-radius:17px;box-shadow:0 5px 18px rgba(25,65,43,.055)}
+.app-shell .cashier-products,.app-shell .cart-panel{padding:19px}
+.app-shell .cashier-product{background:#fff;border:1px solid #e3ece4;border-radius:14px;box-shadow:0 3px 10px rgba(23,66,43,.045);transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+.app-shell .cashier-product:hover:not(:disabled){transform:translateY(-2px);border-color:#9bc9a0;box-shadow:0 9px 20px rgba(23,100,61,.11)}
+.app-shell .cashier-product:disabled{opacity:.58;background:#f3f6f2}
+.app-shell .cashier-product>b,.app-shell .cart-line-info b{color:#244638}
+.app-shell .cashier-product>strong,.app-shell .cart-line-info strong{color:#216b48}
+.app-shell .product-icon,.app-shell .cashier-product-image{background:linear-gradient(145deg,#edf7e9,#e2f1e3);border:1px solid #e0ebdf;border-radius:12px}
+.app-shell .cart-panel{border-color:#dce9dd}
+.app-shell .cart-empty{background:#f5faf4;border:1px dashed #d4e5d5;border-radius:13px;color:#71887a}
+.app-shell .cart-line{border-bottom:1px solid #edf2ed}
+.app-shell .qty-control{background:#f0f7ef;border:1px solid #dce9db;border-radius:10px}
+.app-shell .qty-control button{color:#286d49}
+.app-shell .qty-control button:hover{background:#dcefdc}
+.app-shell .checkout-summary{background:#f4f9f2;border:1px solid #e0ebdc;border-radius:13px;padding:13px}
+.app-shell .checkout-summary .total-row{border-top:1px solid #dce8dc;color:#234c38}
+.app-shell .checkout-btn,.app-shell .checkout-summary .primary-btn{background:linear-gradient(135deg,#2d8055,#1d6544);color:#fff;border:0;border-radius:11px;box-shadow:0 5px 13px #21674625}
+.app-shell .checkout-btn:hover:not(:disabled){filter:brightness(1.07)}
+.app-shell .filter-tabs,.app-shell .tabs,.app-shell .product-category-row{background:#edf5ec;border:1px solid #e0eadf;border-radius:12px;padding:4px;gap:4px}
+.app-shell .filter-tabs button,.app-shell .tabs button,.app-shell .product-category-row button{border-radius:9px;color:#638071;transition:all .18s ease}
+.app-shell .filter-tabs button.active,.app-shell .tabs button.active,.app-shell .product-category-row button.active{background:#fff;color:#236b47;box-shadow:0 2px 8px rgba(27,76,47,.1);font-weight:800}
+.app-shell .product-catalog-card{overflow:hidden;transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+.app-shell .product-catalog-card:hover{border-color:#b8d8b7;transform:translateY(-2px);box-shadow:0 12px 24px rgba(25,65,43,.10)}
+.app-shell .product-catalog-photo{background:linear-gradient(145deg,#f0f7ed,#e7f1e5)}
+.app-shell .product-catalog-category,.app-shell .status-chip{background:#edf6e9;color:#39734d;border:1px solid #dcebd7;border-radius:20px}
+.app-shell .catalog-stock.low,.app-shell .stock.low{background:#fff5df;color:#986b1e;border:1px solid #f2e2bb}
+.app-shell .catalog-stock.out,.app-shell .stock.out{background:#fff0ee;color:#b54c43;border:1px solid #f0d4d0}
+.app-shell .product-catalog-actions button,.app-shell .row-actions button,.app-shell .icon-btn,.app-shell .secondary-btn{border:1px solid #dce8dd;border-radius:9px;background:#f7faf6;color:#426b53;transition:background .16s ease,border-color .16s ease,transform .16s ease}
+.app-shell .product-catalog-actions button:hover,.app-shell .row-actions button:hover,.app-shell .icon-btn:hover,.app-shell .secondary-btn:hover{background:#eaf5e8;border-color:#b9d8b9;transform:translateY(-1px)}
+.app-shell .product-catalog-actions button:first-child{background:#edf6e9;color:#286b47;border-color:#d8e9d4}
+.app-shell .product-catalog-actions button.delete,.app-shell .row-actions button:last-child{background:#fff4f2;color:#a94d45;border-color:#f0d9d5}
+.app-shell .table-wrap{border:1px solid #e2ebe3;border-radius:13px;background:#fff;overflow:auto}
+.app-shell table{border-collapse:separate;border-spacing:0;width:100%}
+.app-shell table th{background:#f1f7f0;color:#587a65;font-weight:800}
+.app-shell table tr:hover td{background:#f8fbf7}
+.app-shell .report-stats>div,.app-shell .product-overview-stats>div{background:linear-gradient(150deg,#fff,#f8fbf7);border:1px solid #e1ebe1;border-radius:14px;box-shadow:0 3px 12px rgba(25,65,43,.045)}
+.app-shell .report-filter-panel{padding:16px}
+.app-shell .settings-panel{padding:20px}
+.app-shell .setting-row{border-bottom:1px solid #eaf0e9;padding:13px 0}
+.app-shell .setting-row:last-child{border-bottom:0}
+.app-shell .setting-row b{color:#234b39}
+.app-shell .workspace-name-form,.app-shell .form-grid,.app-shell .form-two{gap:13px}
+.app-shell .workspace-name-form input,.app-shell .product-modal input,.app-shell .shift-close-form input,.app-shell .expense-form input,.app-shell .expense-form select,.app-shell .checkout-summary input,.app-shell .checkout-summary select{border:1px solid #dce8dd;border-radius:10px;background:#fff;color:#29483a;min-height:40px}
+.app-shell .modal-backdrop{background:rgba(8,31,24,.58);backdrop-filter:blur(5px)}
+.app-shell .product-modal,.app-shell .receipt-modal{border:1px solid #e0eae1;border-radius:18px;box-shadow:0 22px 70px rgba(4,31,20,.24);overflow:hidden}
+.app-shell .modal-head{background:linear-gradient(100deg,#f0f7ed,#fff);border-bottom:1px solid #e4ece3;padding:17px 20px}
+.app-shell .modal-head h2{color:#214a38}
+.app-shell .form-error{background:#fff1ef;border:1px solid #f1d5d1;color:#a84d45;border-radius:10px;padding:9px 11px}
+.app-shell .hint{color:#758b7c}
+.app-shell .inline-notice{border-radius:12px;background:#f0f8ed;border:1px solid #d9ead5;color:#356c49;padding:11px 13px}
+.app-shell .alert-row{background:#fffaf0;border:1px solid #f0e5ca;border-radius:11px;padding:10px 12px}
+.app-shell .alert-dot{background:#e4ad45}
+.app-shell .quick-actions button{background:#f1f7ef;border:1px solid #e0eadc;border-radius:11px;color:#346b4b;transition:all .16s ease}
+.app-shell .quick-actions button:hover{background:#e6f2e3;border-color:#bdd8b9;transform:translateY(-1px)}
+.app-shell .empty-state,.app-shell .calm-state{border:1px dashed #d7e6d7;border-radius:14px;background:linear-gradient(145deg,#f8fbf7,#f1f7ef);color:#668071;padding:24px}
+.app-shell .empty-state>svg,.app-shell .calm-state>svg{color:#7ba982}
+.app-shell .dash-footer{color:#8a9a90;border-top:1px solid #e5ede5}
+.app-shell button:focus-visible,.app-shell a:focus-visible{outline:3px solid rgba(92,159,105,.35);outline-offset:2px}
+@media(max-width:760px){.app-shell .cashier-products,.app-shell .cart-panel,.app-shell .settings-panel{padding:14px;border-radius:14px}.app-shell .product-modal,.app-shell .receipt-modal{border-radius:15px}.app-shell .modal-head{padding:14px 15px}.app-shell .report-filter-panel{padding:13px}}
