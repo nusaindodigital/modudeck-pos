@@ -20,15 +20,14 @@ Deno.serve(async (req: Request) => {
   if (!authHeader?.startsWith("Bearer ")) return respond({ error: "Sesi login diperlukan." }, 401)
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL")
-  // Supabase's current Edge Runtime injects named key dictionaries.
-  // Prefer the current publishable/secret keys; retain legacy fallback during migration.
-  const publishableKeys = JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") ?? "{}")
-  const secretKeys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}")
-  const anonKey = publishableKeys.default ?? Deno.env.get("SUPABASE_ANON_KEY")
-  const serviceRoleKey = secretKeys.default ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")
+  // Keep the legacy service-role JWT for supabase-js adminClient.
+  // The new sb_secret_ key is not a JWT; supabase-js would send it as
+  // Authorization: Bearer and PostgreSQL triggers would not see service_role.
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY")
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")
   if (!supabaseUrl || !anonKey || !serviceRoleKey) {
-    console.error("Missing Supabase URL or publishable/secret API key configuration.")
-    return respond({ error: "Konfigurasi fungsi server belum lengkap. Periksa default API keys Supabase." }, 500)
+    console.error("Missing legacy Supabase anon/service-role JWT environment variables.")
+    return respond({ error: "Konfigurasi server belum lengkap: SUPABASE_ANON_KEY atau SUPABASE_SERVICE_ROLE_KEY tidak tersedia." }, 500)
   }
 
   const callerClient = createClient(supabaseUrl, anonKey, {
@@ -69,7 +68,14 @@ Deno.serve(async (req: Request) => {
     .eq("user_id", callerId)
     .maybeSingle()
 
-  if (membershipError || !callerMembership) return respond({ error: "Anda bukan anggota workspace ini." }, 403)
+  if (membershipError) {
+    console.error("membership_lookup_failed", { code: membershipError.code, message: membershipError.message, workspaceId, callerId })
+    return respond({ error: "Pemeriksaan keanggotaan gagal di database.", detail: membershipError.message }, 500)
+  }
+  if (!callerMembership) {
+    console.warn("membership_not_found", { workspaceId, callerId })
+    return respond({ error: "Akun Owner tidak ditemukan pada workspace yang dikirim aplikasi.", detail: "workspace_id/user_id tidak cocok." }, 403)
+  }
   if (!["owner", "admin"].includes(callerMembership.role)) {
     return respond({ error: "Hanya Owner atau Admin yang dapat mengundang anggota." }, 403)
   }
