@@ -143,10 +143,19 @@ export default function App() {
     if (!m.error) {
       const workspaceMembers = (m.data || []) as Member[]
       setMembers(workspaceMembers)
-      if (currentRole === 'owner') {
+      const signedInMember = workspaceMembers.find(member => member.user_id === session?.user.id)
+      if (signedInMember?.role === 'owner') {
         const { data: contactData, error: contactError } = await supabase.functions.invoke('invite-workspace-member', { body: { action: 'list_members', workspace_id: workspace.id } })
         if (!contactError && contactData?.emails) setMemberEmails(contactData.emails as Record<string, string>)
-        else if (contactError) console.error('member_email_lookup_failed', contactError.message)
+        else {
+          setMemberEmails({})
+          if (contactError) {
+            console.error('member_email_lookup_failed', contactError.message)
+            setNotice('Email anggota gagal dimuat. Muat ulang halaman untuk mencoba kembali.')
+          }
+        }
+      } else {
+        setMemberEmails({})
       }
     }
     if (!active.error) setActiveShift((active.data || null) as Shift | null); else if (active.error.code !== '42P01') setNotice(active.error.message)
@@ -174,7 +183,7 @@ export default function App() {
       } else setSaleItems([])
     } else if (s.error.code !== '42P01') setNotice(s.error.message)
     setLoadingData(false)
-  }, [workspace, reportStart, reportEnd])
+  }, [workspace, reportStart, reportEnd, session?.user.id])
 
   useEffect(() => { void loadWorkspace() }, [loadWorkspace])
   useEffect(() => { void loadData() }, [loadData])
