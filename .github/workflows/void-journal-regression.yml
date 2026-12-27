@@ -315,3 +315,5 @@ jobs:
           SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           bash supabase/tests/pos_concurrency_smoke.sh
+
+# Keep the posted-only financial balance aggregation contract covered in CI.
