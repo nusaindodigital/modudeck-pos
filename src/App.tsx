@@ -57,7 +57,6 @@ const parseBankCsvDate=(v:string):string=>{const s=v.trim();if(/^\d{4}-\d{2}-\d{
 const parseBankCsvAmount=(v:string):number=>{let s=v.trim().replace(/\s|Rp\.?/gi,'');const neg=s.startsWith('-')||(/^\(.+\)$/.test(s));s=s.replace(/[()\-]/g,'').replace(/[^\d,.]/g,'');const c=s.lastIndexOf(','),d=s.lastIndexOf('.');if(c>=0&&d>=0){const x=Math.max(c,d);s=s.slice(0,x).replace(/[,.]/g,'')+'.'+s.slice(x+1).replace(/[,.]/g,'')}else if(c>=0){const n=s.length-c-1;s=n>0&&n<=2?s.slice(0,c).replace(/,/g,'')+'.'+s.slice(c+1):s.replace(/,/g,'')}else if(d>=0){const n=s.length-d-1;s=n>0&&n<=2?s.slice(0,d).replace(/\./g,'')+'.'+s.slice(d+1):s.replace(/\./g,'')}const a=Number(s);return Number.isFinite(a)?(neg?-a:a):NaN}
 const localDateValue = (date: Date) => { const year = date.getFullYear(); const month = String(date.getMonth() + 1).padStart(2, '0'); const day = String(date.getDate()).padStart(2, '0'); return `${year}-${month}-${day}` }
 const monthStartValue = () => { const now = new Date(); return localDateValue(new Date(now.getFullYear(), now.getMonth(), 1)) }
-const APP_URL = 'https://modudeck-pos-neo1.netlify.app'
 const money = (n: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n || 0)
 const auditRecordLabel = (row: ActivityAudit) => {
   const data = row.new_data || row.old_data || {}
@@ -1136,7 +1135,7 @@ export default function App() {
     setBusy(true); setNotice('')
     try {
       if (mode === 'register') {
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName, store_name: storeName }, emailRedirectTo: `${APP_URL}/` } })
+        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName, store_name: storeName }, emailRedirectTo: window.location.origin } })
         if (error) throw error
         setNotice(data.session ? 'Akun berhasil dibuat.' : 'Pendaftaran diterima. Periksa email untuk konfirmasi, lalu masuk kembali.')
       } else {
@@ -1150,7 +1149,7 @@ export default function App() {
   async function resetPassword() {
     if (!supabase || !email) { setNotice('Isi alamat email terlebih dahulu.'); return }
     setBusy(true); setNotice('')
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${APP_URL}/` })
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin })
     setNotice(error ? error.message : 'Tautan pemulihan password telah dikirim jika email terdaftar.')
     setBusy(false)
   }
