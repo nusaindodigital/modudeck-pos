@@ -1,0 +1,134 @@
+-- Runtime RLS regression for HRD vs Finance. Dedicated test DB only.
+-- Reuses two non-owner membership fixtures and restores them in a rolled-back transaction.
+begin;
+
+do $hrd_finance_runtime$
+declare
+  v_workspace uuid;
+  v_owner uuid;
+  v_hrd_user uuid;
+  v_hrd_old_role text;
+  v_finance_user uuid;
+  v_finance_old_role text;
+  v_employee uuid;
+  v_period uuid;
+  v_entry uuid;
+  v_count bigint;
+  v_code text := 'RLS-' || replace(gen_random_uuid()::text,'-','');
+begin
+  select workspace_id,user_id into v_workspace,v_owner
+  from public.memberships where role='owner'
+  order by created_at nulls last limit 1;
+  if v_workspace is null then
+    raise exception 'TEST BLOCKED: owner workspace fixture is required.';
+  end if;
+
+  select user_id,role into v_hrd_user,v_hrd_old_role
+  from public.memberships
+  where workspace_id=v_workspace and role <> 'owner'
+  order by created_at,user_id limit 1;
+  select user_id,role into v_finance_user,v_finance_old_role
+  from public.memberships
+  where workspace_id=v_workspace and role <> 'owner' and user_id <> v_hrd_user
+  order by created_at,user_id limit 1;
+  if v_hrd_user is null or v_finance_user is null then
+    raise exception 'TEST BLOCKED: two non-owner membership fixtures are required to exercise HRD and Finance.';
+  end if;
+
+  -- Owner-authorized role setup; all changes and test records roll back below.
+  perform set_config('request.jwt.claim.sub',v_owner::text,true);
+  perform set_config('request.jwt.claims',
+    jsonb_build_object('sub',v_owner::text,'role','authenticated')::text,true);
+  update public.memberships set role='hrd'
+    where workspace_id=v_workspace and user_id=v_hrd_user;
+  update public.memberships set role='finance'
+    where workspace_id=v_workspace and user_id=v_finance_user;
+
+  insert into public.hr_employees(workspace_id,employee_code,full_name,employment_status,hire_date,created_by)
+  values(v_workspace,v_code,'[TEST] HRD Finance Boundary','active',current_date,v_owner)
+  returning id into v_employee;
+
+  insert into public.hr_attendance(workspace_id,employee_id,attendance_date,status,recorded_by)
+  values(v_workspace,v_employee,current_date,'present',v_owner);
+  insert into public.hr_leave_requests(workspace_id,employee_id,leave_type,start_date,end_date,reason,requested_by)
+  values(v_workspace,v_employee,'permission',current_date,current_date,'[TEST] RLS boundary',v_owner);
+  insert into public.hr_overtime(workspace_id,employee_id,overtime_date,start_at,end_at,minutes,reason,requested_by)
+  values(v_workspace,v_employee,current_date,now()-interval '2 hours',now()-interval '1 hour',60,'[TEST] RLS boundary',v_owner);
+
+  perform public.set_workspace_employee_compensation(v_workspace,v_employee,5000000,current_date,'[TEST] RLS boundary');
+  insert into public.hr_payroll_periods(workspace_id,period_code,period_start,period_end,created_by)
+  values(v_workspace,v_code,current_date,current_date,v_owner)
+  returning id into v_period;
+  insert into public.hr_payroll_entries(
+    workspace_id,payroll_period_id,employee_id,employee_code_snapshot,employee_name_snapshot,
+    base_salary_snapshot,gross_amount,deduction_amount,net_amount
+  ) values(v_workspace,v_period,v_employee,v_code,'[TEST] HRD Finance Boundary',5000000,5000000,0,5000000)
+  returning id into v_entry;
+
+  execute 'set local role authenticated';
+
+  -- HRD: HR records visible; salary and payroll invisible.
+  perform set_config('request.jwt.claim.sub',v_hrd_user::text,true);
+  perform set_config('request.jwt.claims',
+    jsonb_build_object('sub',v_hrd_user::text,'role','authenticated')::text,true);
+  select count(*) into v_count from public.hr_employees where id=v_employee;
+  if v_count <> 1 then raise exception 'FAIL: HRD cannot read employee master.'; end if;
+  select count(*) into v_count from public.hr_attendance where employee_id=v_employee;
+  if v_count <> 1 then raise exception 'FAIL: HRD cannot read attendance.'; end if;
+  select count(*) into v_count from public.hr_leave_requests where employee_id=v_employee;
+  if v_count <> 1 then raise exception 'FAIL: HRD cannot read leave.'; end if;
+  select count(*) into v_count from public.hr_overtime where employee_id=v_employee;
+  if v_count <> 1 then raise exception 'FAIL: HRD cannot read overtime.'; end if;
+  select count(*) into v_count from public.hr_employee_compensation where employee_id=v_employee;
+  if v_count <> 0 then raise exception 'FAIL: HRD can read compensation.'; end if;
+  select count(*) into v_count from public.hr_payroll_entries where id=v_entry;
+  if v_count <> 0 then raise exception 'FAIL: HRD can read payroll entries.'; end if;
+  select count(*) into v_count from public.get_workspace_payroll_employees(v_workspace);
+  if v_count <> 0 then raise exception 'FAIL: HRD can use the Finance payroll directory.'; end if;
+
+  -- Finance: payroll and compensation visible; HR master and operations invisible.
+  perform set_config('request.jwt.claim.sub',v_finance_user::text,true);
+  perform set_config('request.jwt.claims',
+    jsonb_build_object('sub',v_finance_user::text,'role','authenticated')::text,true);
+  select count(*) into v_count from public.hr_employees where id=v_employee;
+  if v_count <> 0 then raise exception 'FAIL: Finance can read HR employee master / PII.'; end if;
+  select count(*) into v_count from public.hr_attendance where employee_id=v_employee;
+  if v_count <> 0 then raise exception 'FAIL: Finance can read attendance.'; end if;
+  select count(*) into v_count from public.hr_leave_requests where employee_id=v_employee;
+  if v_count <> 0 then raise exception 'FAIL: Finance can read leave.'; end if;
+  select count(*) into v_count from public.hr_overtime where employee_id=v_employee;
+  if v_count <> 0 then raise exception 'FAIL: Finance can read overtime.'; end if;
+  select count(*) into v_count from public.hr_employee_compensation where employee_id=v_employee;
+  if v_count <> 1 then raise exception 'FAIL: Finance cannot read compensation.'; end if;
+  select count(*) into v_count from public.hr_payroll_entries where id=v_entry;
+  if v_count <> 1 then raise exception 'FAIL: Finance cannot read payroll entries.'; end if;
+  select count(*) into v_count from public.get_workspace_payroll_employees(v_workspace)
+    where employee_id=v_employee and base_salary=5000000;
+  if v_count <> 1 then raise exception 'FAIL: Finance payroll directory did not return minimal employee/salary snapshot.'; end if;
+
+  -- Finance cannot insert or modify HR operations even though it is authenticated.
+  begin
+    insert into public.hr_attendance(workspace_id,employee_id,attendance_date,status)
+    values(v_workspace,v_employee,current_date-1,'present');
+    raise exception 'TEST_EXPECTED_DENIAL: Finance inserted HR attendance.';
+  exception
+    when insufficient_privilege then null;
+    when others then
+      if sqlerrm like 'TEST_EXPECTED_DENIAL:%' then raise; end if;
+      raise;
+  end;
+
+  execute 'reset role';
+  perform set_config('request.jwt.claim.sub',v_owner::text,true);
+  perform set_config('request.jwt.claims',
+    jsonb_build_object('sub',v_owner::text,'role','authenticated')::text,true);
+  update public.memberships set role=v_hrd_old_role
+    where workspace_id=v_workspace and user_id=v_hrd_user;
+  update public.memberships set role=v_finance_old_role
+    where workspace_id=v_workspace and user_id=v_finance_user;
+
+  raise notice 'PASS: authenticated HRD and Finance roles have isolated runtime access to HR and payroll records.';
+end
+$hrd_finance_runtime$;
+
+rollback;

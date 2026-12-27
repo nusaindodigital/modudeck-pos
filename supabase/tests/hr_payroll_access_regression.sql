@@ -23,13 +23,13 @@ begin
     where schemaname='public' and tablename=v_table
       and cmd='ALL'
       and roles @> array['authenticated']::name[]
-      and coalesce(qual,'') like '%is_workspace_admin%'
-      and coalesce(with_check,'') like '%is_workspace_admin%';
+      and coalesce(qual,'') like '%is_workspace_finance%'
+      and coalesce(with_check,'') like '%is_workspace_finance%';
 
     -- PostgreSQL permissive policies are OR-combined. Any additional policy
     -- could unintentionally widen payroll access, so require exactly one policy.
     if v_policy_count <> 1 or v_admin_policy_count <> 1 then
-      raise exception 'FAIL: % must have exactly one authenticated owner/admin ALL policy; found total %, valid %.',
+      raise exception 'FAIL: % must have exactly one authenticated Owner/Admin/Finance ALL policy; found total %, valid %.',
         v_table,v_policy_count,v_admin_policy_count;
     end if;
 
@@ -72,6 +72,6 @@ begin
     raise exception 'FAIL: payroll period dates must be valid.';
   end if;
 
-  raise notice 'PASS: payroll tables have exclusive owner/admin RLS policies, SQL grants, tenant-scoped relations and integrity constraints.';
+  raise notice 'PASS: payroll tables have exclusive Finance/Owner/Admin RLS policies, SQL grants, tenant-scoped relations and integrity constraints.';
 end
 $hr_payroll_policy_audit$;
