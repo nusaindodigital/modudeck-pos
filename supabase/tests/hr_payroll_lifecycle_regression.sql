@@ -56,6 +56,13 @@ begin
     raise exception 'FAIL: payroll details must be protected after submission.';
   end if;
 
+  if not exists (select 1 from pg_trigger where tgrelid='public.hr_payroll_periods'::regclass and tgname='hr_payroll_period_draft_insert_guard' and not tgisinternal) then
+    raise exception 'FAIL: new payroll periods must be forced into draft state.';
+  end if;
+  if not exists (select 1 from pg_trigger where tgrelid='public.hr_payroll_audit_log'::regclass and tgname='hr_payroll_audit_append_only' and not tgisinternal) then
+    raise exception 'FAIL: payroll audit history must be append-only.';
+  end if;
+
   if not has_table_privilege('authenticated','public.hr_payroll_audit_log','SELECT')
      or has_table_privilege('authenticated','public.hr_payroll_audit_log','INSERT')
      or has_table_privilege('authenticated','public.hr_payroll_audit_log','UPDATE')
