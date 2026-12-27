@@ -23,9 +23,11 @@ begin
   if not has_function_privilege('authenticated','public.import_workspace_bank_statement_csv(uuid,uuid,text,text,jsonb)','EXECUTE') then
     raise exception 'Authenticated import RPC execute grant is missing.';
   end if;
-  if has_function_privilege('anon','public.import_workspace_bank_statement_csv(uuid,uuid,text,text,jsonb)','EXECUTE')
-    or has_function_privilege('public','public.import_workspace_bank_statement_csv(uuid,uuid,text,text,jsonb)','EXECUTE') then
-    raise exception 'Anonymous/public import RPC execution must be revoked.';
+  if has_function_privilege('anon','public.import_workspace_bank_statement_csv(uuid,uuid,text,text,jsonb)','EXECUTE') then
+    raise exception 'Anonymous import RPC execution must be revoked.';
+  end if;
+  if exists(select 1 from aclexplode(coalesce((select proacl from pg_proc where oid='public.import_workspace_bank_statement_csv(uuid,uuid,text,text,jsonb)'::regprocedure),acldefault('f',(select proowner from pg_proc where oid='public.import_workspace_bank_statement_csv(uuid,uuid,text,text,jsonb)'::regprocedure)))) a where a.grantee=0 and a.privilege_type='EXECUTE') then
+    raise exception 'PUBLIC import RPC execution must be revoked.';
   end if;
   if not exists(select 1 from pg_constraint where conrelid='public.accounting_bank_statement_lines'::regclass
     and conname='accounting_bank_statement_lines_import_fk') then
