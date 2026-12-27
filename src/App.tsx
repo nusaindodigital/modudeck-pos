@@ -28,6 +28,7 @@ type AccountingPeriod = { id:string; period_code:string; period_start:string; pe
 type BankReconciliation = { id:string; account_id:string; period_start:string; period_end:string; statement_opening_balance:number; statement_closing_balance:number; status:'draft'|'reconciled'; created_at:string; reconciled_at:string|null }
 type BankStatementLine = { id:string; transaction_date:string; description:string; reference:string|null; statement_debit:number; statement_credit:number; matched_journal_line_id:string|null }
 type BankReconciliationCandidate = { journal_line_id:string; entry_date:string; entry_no:string; description:string; debit:number; credit:number; is_matched:boolean }
+type BankMatchSuggestion = { candidate:BankReconciliationCandidate; score:number; reasons:string[] }
 type PayrollAccountingSetting = { workspace_id:string; payroll_payable_account_id:string }
 type PayrollAccountingMapping = { id:string; item_type:'earning'|'deduction'; item_code:string; account_id:string }
 type HrEmployee = { id: string; employee_code: string; full_name: string; email: string|null; phone: string|null; department: string|null; position: string|null; employment_status: 'active'|'inactive'|'resigned'; hire_date: string|null; notes: string|null }
@@ -140,6 +141,7 @@ export default function App() {
   const [bankStatementLines, setBankStatementLines] = useState<BankStatementLine[]>([])
   const [bankReconciliationCandidates, setBankReconciliationCandidates] = useState<BankReconciliationCandidate[]>([])
   const [bankCandidateSelection, setBankCandidateSelection] = useState<Record<string,string>>({})
+  const [bankSuggestionExpanded, setBankSuggestionExpanded] = useState<Record<string,boolean>>({})
   const [bankReconciliationForm, setBankReconciliationForm] = useState({account_id:'',period_start:monthStartValue(),period_end:localDateValue(new Date()),opening_balance:'0',closing_balance:'0'})
   const [bankStatementForm, setBankStatementForm] = useState({transaction_date:localDateValue(new Date()),description:'',reference:'',debit:'0',credit:'0'})
   const [bankReconciliationSaving, setBankReconciliationSaving] = useState(false)
@@ -156,6 +158,45 @@ export default function App() {
     if(!date||!description||!Number.isFinite(debit)||!Number.isFinite(credit)||debit<0||credit<0||((debit>0)===(credit>0)))return null
     return {row_number:index+2,transaction_date:date,description,reference,debit,credit}
   }),[bankCsvRecords,bankCsvHeaders,bankCsvMapping])
+
+
+  const normalizeBankMatchText=(value:string)=>value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('id-ID').replace(/[^a-z0-9]+/g,' ').trim()
+  const bankMatchTokens=(value:string)=>normalizeBankMatchText(value).split(/\s+/).filter(token=>token.length>1&&!['transfer','trx','transaksi','payment','pembayaran','bank','mobile','online','debit','kredit','credit'].includes(token))
+  const bankDateDistance=(a:string,b:string)=>Math.abs(Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/86400000
+  const getBankMatchSuggestions=(line:BankStatementLine):BankMatchSuggestion[]=>{
+    const bankAmount=Number(line.statement_debit)>0?Number(line.statement_debit):Number(line.statement_credit)
+    const moneyIn=Number(line.statement_credit)>0
+    const referenceTokens=bankMatchTokens(line.reference||'')
+    const descriptionTokens=bankMatchTokens(line.description)
+    return bankReconciliationCandidates.filter(candidate=>{
+      const selectedOnAnotherLine=Object.entries(bankCandidateSelection).some(([statementLineId,journalLineId])=>statementLineId!==line.id&&journalLineId===candidate.journal_line_id)
+      if(candidate.is_matched||selectedOnAnotherLine)return false
+      const expectedBookAmount=moneyIn?Number(candidate.debit):Number(candidate.credit)
+      const oppositeBookAmount=moneyIn?Number(candidate.credit):Number(candidate.debit)
+      return Number.isFinite(expectedBookAmount)&&expectedBookAmount===bankAmount&&oppositeBookAmount===0
+    }).map(candidate=>{
+      const reasons:string[]=[]
+      const dayGap=bankDateDistance(line.transaction_date,candidate.entry_date)
+      const datePoints=dayGap===0?25:dayGap===1?20:dayGap<=3?12:dayGap<=7?5:0
+      if(dayGap===0)reasons.push('Tanggal sama')
+      else if(dayGap<=7)reasons.push('Selisih tanggal '+dayGap+' hari')
+      const searchable=normalizeBankMatchText(candidate.entry_no+' '+candidate.description)
+      const normalizedReference=normalizeBankMatchText(line.reference||'')
+      const exactReference=normalizedReference.length>0&&searchable.includes(normalizedReference)
+      const refOverlap=referenceTokens.length?referenceTokens.filter(t=>searchable.includes(t)).length/referenceTokens.length:0
+      const refPoints=exactReference?35:Math.round(refOverlap*20)
+      if(exactReference)reasons.push('Referensi cocok')
+      else if(refOverlap>0)reasons.push('Referensi mirip')
+      const journalTokens=bankMatchTokens(candidate.description)
+      const descriptionOverlap=descriptionTokens.length&&journalTokens.length
+        ? descriptionTokens.filter(t=>journalTokens.includes(t)).length/Math.max(descriptionTokens.length,journalTokens.length):0
+      const descriptionPoints=Math.round(descriptionOverlap*20)
+      if(descriptionOverlap>=0.75)reasons.push('Keterangan sangat mirip')
+      else if(descriptionOverlap>=0.35)reasons.push('Keterangan mirip')
+      reasons.push('Nominal dan arah cocok')
+      return {candidate,score:Math.min(100,50+datePoints+refPoints+descriptionPoints),reasons}
+    }).sort((a,b)=>b.score-a.score||a.candidate.entry_date.localeCompare(b.candidate.entry_date)||a.candidate.entry_no.localeCompare(b.candidate.entry_no))
+  }
 
   const [bankReopenReason, setBankReopenReason] = useState('')
   const [payrollAccountingSetting, setPayrollAccountingSetting] = useState<PayrollAccountingSetting|null>(null)
@@ -1385,7 +1426,31 @@ export default function App() {
             </>}
           </div>}
           {selectedBankReconciliation.status==='draft'&&<form className="expense-form" onSubmit={addBankStatementLine}><label>Tanggal mutasi<input required type="date" min={selectedBankReconciliation.period_start} max={selectedBankReconciliation.period_end} value={bankStatementForm.transaction_date} onChange={e=>setBankStatementForm({...bankStatementForm,transaction_date:e.target.value})}/></label><label>Keterangan<input required maxLength={240} value={bankStatementForm.description} onChange={e=>setBankStatementForm({...bankStatementForm,description:e.target.value})} placeholder="Contoh: Transfer pelanggan"/></label><label>Referensi<input value={bankStatementForm.reference} onChange={e=>setBankStatementForm({...bankStatementForm,reference:e.target.value})} placeholder="Nomor referensi (opsional)"/></label><label>Debit rekening koran (uang keluar)<input type="number" min="0" step="0.01" value={bankStatementForm.debit} onChange={e=>setBankStatementForm({...bankStatementForm,debit:e.target.value,credit:'0'})}/></label><label>Kredit rekening koran (uang masuk)<input type="number" min="0" step="0.01" value={bankStatementForm.credit} onChange={e=>setBankStatementForm({...bankStatementForm,credit:e.target.value,debit:'0'})}/></label><button className="primary-btn" disabled={bankLineSaving}>{bankLineSaving?'Menyimpan...':'Tambah mutasi rekening koran'}</button></form>}
-          {bankStatementLines.length===0?<div className="empty-state">Belum ada mutasi rekening koran untuk dicocokkan.</div>:<div className="table-wrap"><table><thead><tr><th>TANGGAL</th><th>KETERANGAN / REF</th><th>DEBIT BANK</th><th>KREDIT BANK</th><th>COCOKKAN DENGAN JURNAL</th><th>STATUS</th></tr></thead><tbody>{bankStatementLines.map(line=>{const matchedCandidate=bankReconciliationCandidates.find(candidate=>candidate.journal_line_id===line.matched_journal_line_id);return <tr key={line.id}><td>{new Date(line.transaction_date+'T00:00:00').toLocaleDateString('id-ID')}</td><td><b>{line.description}</b><small>{line.reference||'—'}</small></td><td>{Number(line.statement_debit)>0?money(Number(line.statement_debit)):'—'}</td><td>{Number(line.statement_credit)>0?money(Number(line.statement_credit)):'—'}</td><td>{line.matched_journal_line_id?<><b>{matchedCandidate?.entry_no||'Jurnal cocok'}</b><small>{matchedCandidate?.description||''}</small></>:<select disabled={selectedBankReconciliation.status!=='draft'} value={bankCandidateSelection[line.id]||''} onChange={e=>setBankCandidateSelection(prev=>({...prev,[line.id]:e.target.value}))}><option value="">Pilih mutasi buku besar</option>{bankReconciliationCandidates.filter(candidate=>!candidate.is_matched).map(candidate=><option key={candidate.journal_line_id} value={candidate.journal_line_id}>{candidate.entry_date} · {candidate.entry_no} · {money(Number(candidate.debit)-Number(candidate.credit))}</option>)}</select>}</td><td>{line.matched_journal_line_id?<span className="stock">Cocok</span>:<span className="role-pill">Belum cocok</span>}{selectedBankReconciliation.status==='draft'&&<div className="row-actions">{line.matched_journal_line_id?<button type="button" className="text-btn" disabled={bankLineSaving} onClick={()=>void unmatchBankStatementLine(line)}>Lepas</button>:<button type="button" className="text-btn" disabled={bankLineSaving||!bankCandidateSelection[line.id]} onClick={()=>void matchBankStatementLine(line)}>Cocokkan</button>}</div>}</td></tr>})}</tbody></table></div>}
+          {bankStatementLines.length===0?<div className="empty-state">Belum ada mutasi rekening koran untuk dicocokkan.</div>:<div className="table-wrap"><table><thead><tr><th>TANGGAL</th><th>KETERANGAN / REF</th><th>DEBIT BANK</th><th>KREDIT BANK</th><th>REKOMENDASI JURNAL</th><th>STATUS</th></tr></thead><tbody>{bankStatementLines.map(line=>{
+            const matchedCandidate=bankReconciliationCandidates.find(candidate=>candidate.journal_line_id===line.matched_journal_line_id)
+            const suggestions=getBankMatchSuggestions(line),best=suggestions[0],expanded=!!bankSuggestionExpanded[line.id]
+            return <tr key={line.id}>
+              <td>{new Date(line.transaction_date+'T00:00:00').toLocaleDateString('id-ID')}</td>
+              <td><b>{line.description}</b><small>{line.reference||'—'}</small></td>
+              <td>{Number(line.statement_debit)>0?money(Number(line.statement_debit)):'—'}</td>
+              <td>{Number(line.statement_credit)>0?money(Number(line.statement_credit)):'—'}</td>
+              <td>{line.matched_journal_line_id?<><b>{matchedCandidate?.entry_no||'Jurnal cocok'}</b><small>{matchedCandidate?.description||''}</small></>:<>
+                {best?<div className="bank-match-suggestion">
+                  <b>{best.candidate.entry_no} · {money(best.candidate.debit||best.candidate.credit)}</b>
+                  <small>{best.candidate.entry_date} · Skor {best.score}/100 · {best.reasons.join(' · ')}</small>
+                  <div className="row-actions"><button type="button" className="secondary-btn" disabled={selectedBankReconciliation.status!=='draft'||bankLineSaving||best.score<60} onClick={()=>{setBankCandidateSelection(prev=>({...prev,[line.id]:best.candidate.journal_line_id}));setNotice('Kandidat dipilih. Periksa kembali sebelum menekan Cocokkan.')}}>Pilih kandidat</button>
+                  {suggestions.length>1&&<button type="button" className="text-btn" onClick={()=>setBankSuggestionExpanded(prev=>({...prev,[line.id]:!prev[line.id]}))}>{expanded?'Sembunyikan':'Lihat '+suggestions.length+' kandidat'}</button>}</div>
+                </div>:<small>Tidak ada kandidat dengan nominal dan arah mutasi yang sama.</small>}
+                {expanded&&suggestions.slice(1,6).map(item=><div className="bank-match-suggestion" key={item.candidate.journal_line_id}>
+                  <b>{item.candidate.entry_no} · {money(item.candidate.debit||item.candidate.credit)}</b>
+                  <small>{item.candidate.entry_date} · Skor {item.score}/100 · {item.reasons.join(' · ')}</small>
+                  <button type="button" className="text-btn" disabled={selectedBankReconciliation.status!=='draft'||bankLineSaving||item.score<60} onClick={()=>{setBankCandidateSelection(prev=>({...prev,[line.id]:item.candidate.journal_line_id}));setNotice('Kandidat dipilih. Periksa kembali sebelum menekan Cocokkan.')}}>Pilih kandidat ini</button>
+                </div>)}
+                <label className="bank-match-manual">Pilih manual<select disabled={selectedBankReconciliation.status!=='draft'} value={bankCandidateSelection[line.id]||''} onChange={e=>setBankCandidateSelection(prev=>({...prev,[line.id]:e.target.value}))}><option value="">Pilih jurnal</option>{suggestions.map(item=><option key={item.candidate.journal_line_id} value={item.candidate.journal_line_id}>{item.candidate.entry_date} · {item.candidate.entry_no} · {money(item.candidate.debit||item.candidate.credit)}</option>)}</select></label>
+              </>}</td>
+              <td>{line.matched_journal_line_id?<span className="stock">Cocok</span>:<span className="role-pill">Belum cocok</span>}{selectedBankReconciliation.status==='draft'&&<div className="row-actions">{line.matched_journal_line_id?<button type="button" className="text-btn" disabled={bankLineSaving} onClick={()=>void unmatchBankStatementLine(line)}>Lepas</button>:<button type="button" className="text-btn" disabled={bankLineSaving||!bankCandidateSelection[line.id]} onClick={()=>void matchBankStatementLine(line)}>Cocokkan</button>}</div>}</td>
+            </tr>
+          })}</tbody></table></div>}
           {selectedBankReconciliation.status==='draft'?<button className="primary-btn" style={{marginTop:16}} disabled={bankReconciliationSaving||bankStatementLines.length===0||bankStatementLines.some(line=>!line.matched_journal_line_id)} onClick={()=>void finalizeBankReconciliation(selectedBankReconciliation)}>Selesaikan dan kunci rekonsiliasi</button>:<div style={{marginTop:16}}><span className="stock">Final pada {selectedBankReconciliation.reconciled_at?new Date(selectedBankReconciliation.reconciled_at).toLocaleString('id-ID'):'—'}</span><label>Alasan membuka kembali<input value={bankReopenReason} onChange={e=>setBankReopenReason(e.target.value)} minLength={10} placeholder="Minimal 10 karakter"/></label><button className="secondary-btn" disabled={bankReconciliationSaving||bankReopenReason.trim().length<10} onClick={()=>void reopenBankReconciliation(selectedBankReconciliation)}>Buka kembali rekonsiliasi</button></div>}
           <p className="hint">Rekonsiliasi hanya dapat difinalkan jika seluruh mutasi rekening koran dan seluruh jurnal pada akun/periode tersebut sudah cocok, serta saldo awal dan akhir sama persis. Mutasi biaya bank perlu dicatat dahulu sebagai transaksi/jurnal agar dapat dicocokkan.</p>
         </>}
