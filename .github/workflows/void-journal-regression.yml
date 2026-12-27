@@ -46,6 +46,17 @@ jobs:
             exit 1
           fi
 
+          if [[ "$SUPABASE_TEST_DB_URL" != postgres://* && "$SUPABASE_TEST_DB_URL" != postgresql://* ]]; then
+            echo "::error::SUPABASE_TEST_DB_URL must be a PostgreSQL connection URL."
+            exit 1
+          fi
+
+          # Hard stop if the test connection accidentally targets the production POS project.
+          if [[ "$SUPABASE_TEST_DB_URL" == *"krvyziwtaipjpsvkbkyf"* ]]; then
+            echo "::error::Refusing to run database regression against the production MODUDECK POS Supabase project."
+            exit 1
+          fi
+
       - name: Apply additive shift access hardening migration to test database
         env:
           SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
