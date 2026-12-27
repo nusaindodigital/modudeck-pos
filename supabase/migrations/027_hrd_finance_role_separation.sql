@@ -86,23 +86,16 @@ for each row execute function public.set_hr_compensation_updated_at();
 
 alter table public.hr_employee_compensation enable row level security;
 drop policy if exists "Finance can read employee compensation" on public.hr_employee_compensation;
+drop policy if exists "Finance can add employee compensation" on public.hr_employee_compensation;
+drop policy if exists "Finance can update employee compensation" on public.hr_employee_compensation;
+drop policy if exists "Finance can delete employee compensation" on public.hr_employee_compensation;
 create policy "Finance can read employee compensation"
   on public.hr_employee_compensation for select to authenticated
   using (public.is_workspace_finance(workspace_id));
-drop policy if exists "Finance can add employee compensation" on public.hr_employee_compensation;
-create policy "Finance can add employee compensation"
-  on public.hr_employee_compensation for insert to authenticated
-  with check (public.is_workspace_finance(workspace_id));
-drop policy if exists "Finance can update employee compensation" on public.hr_employee_compensation;
-create policy "Finance can update employee compensation"
-  on public.hr_employee_compensation for update to authenticated
-  using (public.is_workspace_finance(workspace_id))
-  with check (public.is_workspace_finance(workspace_id));
-drop policy if exists "Finance can delete employee compensation" on public.hr_employee_compensation;
-create policy "Finance can delete employee compensation"
-  on public.hr_employee_compensation for delete to authenticated
-  using (public.is_workspace_finance(workspace_id));
-grant select, insert, update, delete on public.hr_employee_compensation to authenticated;
+-- Writes are only permitted through set_workspace_employee_compensation(), which
+-- closes prior salary ranges and inserts a new effective-dated snapshot atomically.
+revoke insert, update, delete on public.hr_employee_compensation from authenticated;
+grant select on public.hr_employee_compensation to authenticated;
 
 -- Employee identity and HR operations: Owner/Admin/HRD only.
 drop policy if exists "Workspace admins can read HR employees" on public.hr_employees;
