@@ -272,4 +272,62 @@ $;
 revoke all on function public.get_workspace_payroll_employees(uuid) from public, anon;
 grant execute on function public.get_workspace_payroll_employees(uuid) to authenticated;
 
+
+create or replace function public.set_workspace_employee_compensation(
+  target_workspace uuid,
+  target_employee uuid,
+  p_base_salary numeric,
+  p_effective_from date,
+  p_notes text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  result_id uuid;
+begin
+  if not public.is_workspace_finance(target_workspace) then
+    raise exception 'Hanya Owner, Admin, atau Finance yang dapat mengelola kompensasi.';
+  end if;
+  if p_base_salary is null or p_base_salary < 0 then
+    raise exception 'Gaji pokok tidak boleh negatif.';
+  end if;
+  if p_effective_from is null then
+    raise exception 'Tanggal mulai berlaku wajib diisi.';
+  end if;
+  if not exists (
+    select 1 from public.hr_employees e
+    where e.workspace_id = target_workspace and e.id = target_employee
+  ) then
+    raise exception 'Pegawai tidak ditemukan pada workspace ini.';
+  end if;
+
+  update public.hr_employee_compensation
+  set effective_to = p_effective_from - 1
+  where workspace_id = target_workspace
+    and employee_id = target_employee
+    and effective_from < p_effective_from
+    and (effective_to is null or effective_to >= p_effective_from);
+
+  insert into public.hr_employee_compensation
+    (workspace_id, employee_id, base_salary, effective_from, effective_to, notes, created_by)
+  values
+    (target_workspace, target_employee, p_base_salary, p_effective_from, null,
+     nullif(trim(coalesce(p_notes, '')), ''), auth.uid())
+  on conflict (workspace_id, employee_id, effective_from)
+  do update set
+    base_salary = excluded.base_salary,
+    effective_to = null,
+    notes = excluded.notes,
+    created_by = excluded.created_by
+  returning id into result_id;
+
+  return result_id;
+end;
+$;
+revoke all on function public.set_workspace_employee_compensation(uuid,uuid,numeric,date,text) from public, anon;
+grant execute on function public.set_workspace_employee_compensation(uuid,uuid,numeric,date,text) to authenticated;
+
 commit;
