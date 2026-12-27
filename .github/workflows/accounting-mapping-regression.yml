@@ -1,0 +1,44 @@
+name: Accounting Mapping Regression
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/023_accounting_account_mappings.sql"
+      - "supabase/tests/accounting_mapping_regression.sql"
+      - ".github/workflows/accounting-mapping-regression.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: modudeck-pos-database-regression
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  accounting-mapping-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Require dedicated test database
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_TEST_DB_URL" ]; then
+            echo "SUPABASE_TEST_DB_URL is required."
+            exit 1
+          fi
+
+      - name: Apply accounting mapping migration to test database
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/023_accounting_account_mappings.sql
+
+      - name: Run accounting mapping regression audit
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_mapping_regression.sql
