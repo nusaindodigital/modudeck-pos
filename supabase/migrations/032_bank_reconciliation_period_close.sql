@@ -188,6 +188,16 @@ begin
       where id=case when tg_op='DELETE' then old.journal_entry_id else new.journal_entry_id end
         and workspace_id=v_workspace;
   end if;
+  if tg_table_name='journal_entries' and tg_op in ('UPDATE','DELETE') then
+    select p.status into v_period_status
+    from public.accounting_periods p
+    where p.workspace_id=old.workspace_id and old.entry_date between p.period_start and p.period_end
+    for share;
+    if v_period_status='closed' then
+      raise exception 'Periode akuntansi asal sudah ditutup. Jurnal tidak dapat dipindahkan atau diubah.';
+    end if;
+  end if;
+  v_period_status:=null;
   if v_entry_date is not null then
     select p.status into v_period_status
     from public.accounting_periods p
