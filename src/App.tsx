@@ -356,7 +356,7 @@ export default function App() {
   useEffect(() => { void loadWorkspace() }, [loadWorkspace])
   useEffect(() => { void loadData() }, [loadData])
   useEffect(() => {
-    if (!supabase || !workspace || page !== 'accounting' || !['owner','admin'].includes(currentRole) || !selectedLedgerAccountId) { setGeneralLedgerLines([]); return }
+    if (!supabase || !workspace || page !== 'accounting' || !selectedLedgerAccountId) { setGeneralLedgerLines([]); return }
     let cancelled = false
     setGeneralLedgerLoading(true)
     void supabase.rpc('get_workspace_general_ledger', { p_workspace_id:workspace.id, p_account_id:selectedLedgerAccountId, p_date_from:reportStart, p_date_to:reportEnd })
@@ -367,7 +367,7 @@ export default function App() {
         setGeneralLedgerLoading(false)
       })
     return () => { cancelled = true }
-  }, [workspace,page,currentRole,selectedLedgerAccountId,reportStart,reportEnd])
+  }, [workspace,page,selectedLedgerAccountId,reportStart,reportEnd])
 
   async function openShift() {
     if (!supabase || !workspace || activeShift) return
