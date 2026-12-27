@@ -55,7 +55,7 @@ create or replace function public.guard_hr_payroll_period_insert()
 returns trigger
 language plpgsql
 set search_path = ''
-as $
+as $$
 begin
   if new.status <> 'draft' then
     raise exception 'Periode payroll baru harus berstatus draft.';
@@ -73,7 +73,7 @@ begin
   new.reviewed_net_amount := null;
   return new;
 end;
-$;
+$$;
 drop trigger if exists hr_payroll_period_draft_insert_guard on public.hr_payroll_periods;
 create trigger hr_payroll_period_draft_insert_guard
 before insert on public.hr_payroll_periods
@@ -83,14 +83,14 @@ create or replace function public.reject_hr_payroll_audit_mutation()
 returns trigger
 language plpgsql
 set search_path = ''
-as $
+as $$
 begin
   if tg_op = 'DELETE' and pg_trigger_depth() > 1 then
     return old;
   end if;
   raise exception 'Riwayat audit payroll bersifat append-only dan tidak dapat diubah atau dihapus.';
 end;
-$;
+$$;
 drop trigger if exists hr_payroll_audit_append_only on public.hr_payroll_audit_log;
 create trigger hr_payroll_audit_append_only
 before update or delete on public.hr_payroll_audit_log
