@@ -60,11 +60,22 @@ create table if not exists public.hr_employee_compensation (
     unique (workspace_id, employee_id, effective_from)
 );
 
-insert into public.hr_employee_compensation
-  (workspace_id, employee_id, base_salary, effective_from)
-select workspace_id, id, base_salary, coalesce(hire_date, current_date)
-from public.hr_employees
-on conflict (workspace_id, employee_id, effective_from) do nothing;
+do $hr_salary_backfill$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema='public' and table_name='hr_employees' and column_name='base_salary'
+  ) then
+    execute $sql$
+      insert into public.hr_employee_compensation
+        (workspace_id, employee_id, base_salary, effective_from)
+      select workspace_id, id, base_salary, coalesce(hire_date, current_date)
+      from public.hr_employees
+      on conflict (workspace_id, employee_id, effective_from) do nothing
+    $sql$;
+  end if;
+end
+$hr_salary_backfill$;
 
 alter table public.hr_employees drop column if exists base_salary;
 
