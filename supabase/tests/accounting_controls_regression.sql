@@ -119,6 +119,7 @@ begin
   select id into v_period from public.accounting_periods
   where workspace_id=v_workspace and period_code='TEST-1900';
   perform public.close_workspace_accounting_period(v_workspace,v_period,'[TEST] balanced and reconciled');
+  execute 'reset role';
 
   begin
     insert into public.journal_entries(workspace_id,entry_no,entry_date,description,status,created_by)
