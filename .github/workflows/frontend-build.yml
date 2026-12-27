@@ -12,6 +12,7 @@ on:
   push:
     branches:
       - main
+      - feature/bank-reconciliation-smart-suggestions
     paths:
       - "src/**"
       - "index.html"
