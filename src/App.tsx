@@ -21,7 +21,8 @@ type Expense = { id: string; category: string; description: string; amount: numb
 type ActivityAudit = { id: string; table_name: string; record_id: string; action: 'INSERT'|'UPDATE'|'DELETE'; actor_id: string|null; actor_name_snapshot?: string|null; occurred_at: string; old_data: Record<string, unknown>|null; new_data: Record<string, unknown>|null }
 type ActorProfile = { id: string; full_name: string }
 type Account = { id: string; code: string; name: string; account_type: 'asset'|'liability'|'equity'|'revenue'|'expense'; normal_balance: 'debit'|'credit'; is_system: boolean; is_active: boolean }
-type JournalEntry = { id: string; entry_no: string; entry_date: string; description: string; source_type: string|null; status: 'draft'|'posted'|'reversed'; created_at: string }\ntype HrEmployee = { id: string; employee_code: string; full_name: string; email: string|null; phone: string|null; department: string|null; position: string|null; employment_status: 'active'|'inactive'|'resigned'; hire_date: string|null; base_salary: number; notes: string|null }
+type JournalEntry = { id: string; entry_no: string; entry_date: string; description: string; source_type: string|null; status: 'draft'|'posted'|'reversed'; created_at: string }
+type HrEmployee = { id: string; employee_code: string; full_name: string; email: string|null; phone: string|null; department: string|null; position: string|null; employment_status: 'active'|'inactive'|'resigned'; hire_date: string|null; base_salary: number; notes: string|null }
 const localDateValue = (date: Date) => { const year = date.getFullYear(); const month = String(date.getMonth() + 1).padStart(2, '0'); const day = String(date.getDate()).padStart(2, '0'); return `${year}-${month}-${day}` }
 const monthStartValue = () => { const now = new Date(); return localDateValue(new Date(now.getFullYear(), now.getMonth(), 1)) }
 const APP_URL = 'https://modudeck-pos-neo1.netlify.app'
@@ -56,7 +57,8 @@ const nav = [
   { id: 'users' as Page, label: 'Pengguna', icon: Users },
   { id: 'reports' as Page, label: 'Laporan', icon: BarChart3 },
   { id: 'shifts' as Page, label: 'Shift kasir', icon: Clock },
-  { id: 'expenses' as Page, label: 'Pengeluaran', icon: ReceiptText },\n  { id: 'hr' as Page, label: 'HRD & Pegawai', icon: Users },
+  { id: 'expenses' as Page, label: 'Pengeluaran', icon: ReceiptText },
+  { id: 'hr' as Page, label: 'HRD & Pegawai', icon: Users },
   { id: 'accounting' as Page, label: 'Akuntansi', icon: BookOpen },
   { id: 'audit' as Page, label: 'Riwayat aktivitas', icon: ClipboardList },
   { id: 'settings' as Page, label: 'Pengaturan', icon: Settings },
@@ -90,7 +92,10 @@ export default function App() {
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [activityAudit, setActivityAudit] = useState<ActivityAudit[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
-  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([])\n  const [hrEmployees, setHrEmployees] = useState<HrEmployee[]>([])\n  const [hrForm, setHrForm] = useState({ employee_code: '', full_name: '', email: '', phone: '', department: '', position: '', hire_date: '', base_salary: '0' })\n  const [hrSaving, setHrSaving] = useState(false)
+  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([])
+  const [hrEmployees, setHrEmployees] = useState<HrEmployee[]>([])
+  const [hrForm, setHrForm] = useState({ employee_code: '', full_name: '', email: '', phone: '', department: '', position: '', hire_date: '', base_salary: '0' })
+  const [hrSaving, setHrSaving] = useState(false)
   const [actorProfiles, setActorProfiles] = useState<Record<string, string>>({})
   const [openingCash, setOpeningCash] = useState('0')
   const [countedCash, setCountedCash] = useState('')
@@ -210,7 +215,11 @@ export default function App() {
     else setProducts((p.data || []) as Product[])
     if (!accountsResult.error) setAccounts((accountsResult.data || []) as Account[])
     else if (accountsResult.error.code !== '42P01' && accountsResult.error.code !== '42501') setNotice(accountsResult.error.message)
-    if (!journalResult.error) setJournalEntries((journalResult.data || []) as JournalEntry[])\n    const hrResult = await supabase.from('hr_employees').select('id,employee_code,full_name,email,phone,department,position,employment_status,hire_date,base_salary,notes').eq('workspace_id',workspace.id).order('full_name')\n    if (!hrResult.error) setHrEmployees((hrResult.data || []) as HrEmployee[])\n    else if (hrResult.error.code === '42501') setHrEmployees([])\n    else if (hrResult.error.code !== '42P01') setNotice(hrResult.error.message)
+    if (!journalResult.error) setJournalEntries((journalResult.data || []) as JournalEntry[])
+    const hrResult = await supabase.from('hr_employees').select('id,employee_code,full_name,email,phone,department,position,employment_status,hire_date,base_salary,notes').eq('workspace_id',workspace.id).order('full_name')
+    if (!hrResult.error) setHrEmployees((hrResult.data || []) as HrEmployee[])
+    else if (hrResult.error.code === '42501') setHrEmployees([])
+    else if (hrResult.error.code !== '42P01') setNotice(hrResult.error.message)
     else if (journalResult.error.code !== '42P01' && journalResult.error.code !== '42501') setNotice(journalResult.error.message)
     if (!m.error) {
       const workspaceMembers = (m.data || []) as Member[]
@@ -282,7 +291,19 @@ export default function App() {
     }
     setSaving(false)
   }
-  async function addHrEmployee(event: FormEvent<HTMLFormElement>) {\n    event.preventDefault()\n    if (!supabase || !workspace || !session || !['owner','admin'].includes(currentRole) || hrSaving) return\n    const salary = Number(hrForm.base_salary)\n    if (!hrForm.employee_code.trim() || !hrForm.full_name.trim() || !Number.isFinite(salary) || salary < 0) { setNotice('Kode, nama, dan gaji pokok harus diisi dengan benar.'); return }\n    setHrSaving(true); setNotice('')\n    const { error } = await supabase.from('hr_employees').insert({ workspace_id:workspace.id, employee_code:hrForm.employee_code.trim(), full_name:hrForm.full_name.trim(), email:hrForm.email.trim()||null, phone:hrForm.phone.trim()||null, department:hrForm.department.trim()||null, position:hrForm.position.trim()||null, hire_date:hrForm.hire_date||null, base_salary:salary, created_by:session.user.id })\n    if (error) setNotice(error.code==='23505'?'Kode pegawai sudah digunakan di workspace ini.':error.message)\n    else { setHrForm({employee_code:'',full_name:'',email:'',phone:'',department:'',position:'',hire_date:'',base_salary:'0'}); await loadData(); setNotice('Data pegawai berhasil ditambahkan.') }\n    setHrSaving(false)\n  }\n\n  async function addExpense(event: FormEvent<HTMLFormElement>) {
+  async function addHrEmployee(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !workspace || !session || !['owner','admin'].includes(currentRole) || hrSaving) return
+    const salary = Number(hrForm.base_salary)
+    if (!hrForm.employee_code.trim() || !hrForm.full_name.trim() || !Number.isFinite(salary) || salary < 0) { setNotice('Kode, nama, dan gaji pokok harus diisi dengan benar.'); return }
+    setHrSaving(true); setNotice('')
+    const { error } = await supabase.from('hr_employees').insert({ workspace_id:workspace.id, employee_code:hrForm.employee_code.trim(), full_name:hrForm.full_name.trim(), email:hrForm.email.trim()||null, phone:hrForm.phone.trim()||null, department:hrForm.department.trim()||null, position:hrForm.position.trim()||null, hire_date:hrForm.hire_date||null, base_salary:salary, created_by:session.user.id })
+    if (error) setNotice(error.code==='23505'?'Kode pegawai sudah digunakan di workspace ini.':error.message)
+    else { setHrForm({employee_code:'',full_name:'',email:'',phone:'',department:'',position:'',hire_date:'',base_salary:'0'}); await loadData(); setNotice('Data pegawai berhasil ditambahkan.') }
+    setHrSaving(false)
+  }
+
+  async function addExpense(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!supabase || !workspace || !session) return
     const amount = Number(expenseForm.amount)
@@ -323,8 +344,12 @@ export default function App() {
 
     if (error.message.includes('Shift transaksi sudah ditutup')) {
       const confirmed = window.confirm(
-        'Transaksi ini berasal dari shift yang sudah ditutup. Lanjutkan melalui KOREKSI RESMI?\n\n' +
-        'Shift yang sudah ditutup dan angka kas finalnya tidak akan diubah. Stok akan dikembalikan dan koreksi dicatat di audit trail.\n\n' +
+        'Transaksi ini berasal dari shift yang sudah ditutup. Lanjutkan melalui KOREKSI RESMI?
+
+' +
+        'Shift yang sudah ditutup dan angka kas finalnya tidak akan diubah. Stok akan dikembalikan dan koreksi dicatat di audit trail.
+
+' +
         'Pastikan dana transaksi benar-benar sudah dikembalikan kepada pelanggan sebelum memilih OK.'
       )
       if (!confirmed) {
@@ -334,7 +359,9 @@ export default function App() {
       }
 
       const refundConfirmed = window.confirm(
-        'KONFIRMASI PENGEMBALIAN DANA\n\n' +
+        'KONFIRMASI PENGEMBALIAN DANA
+
+' +
         'Apakah dana transaksi ini benar-benar sudah dikembalikan kepada pelanggan melalui metode pembayaran yang sesuai?'
       )
       if (!refundConfirmed) {
@@ -647,7 +674,8 @@ export default function App() {
         return ['Penjualan',sale.invoice_no,new Date(sale.created_at).toLocaleString('id-ID'),sale.payment_method,'',sale.subtotal,sale.discount,sale.total,cost,Number(sale.total)-cost]
       }),
       ...activeExpenses.map(expense => ['Pengeluaran','',expense.expense_date,expense.category,expense.description,'','',expense.amount,'',''])]
-    const csv = rows.map(row => row.map(value => '"' + String(value ?? '').replace(/"/g, '""') + '"').join(',')).join('\r\n')
+    const csv = rows.map(row => row.map(value => '"' + String(value ?? '').replace(/"/g, '""') + '"').join(',')).join('\r
+')
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
