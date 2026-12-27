@@ -98,4 +98,43 @@ $$;
 revoke all on function public.set_workspace_payroll_entry_items(uuid,uuid,jsonb) from public,anon;
 grant execute on function public.set_workspace_payroll_entry_items(uuid,uuid,jsonb) to authenticated;
 
+-- Submission is blocked until every non-zero earning/deduction total has an itemized breakdown.
+-- This trigger also protects callers that might update period status outside the intended RPC.
+create or replace function public.guard_hr_payroll_submission_components()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  if old.status='draft' and new.status='review' then
+    if exists (
+      select 1
+      from public.hr_payroll_entries e
+      left join lateral (
+        select count(*) as item_count,
+          coalesce(sum(i.amount) filter (where i.item_type='earning'),0) as earning_total,
+          coalesce(sum(i.amount) filter (where i.item_type='deduction'),0) as deduction_total
+        from public.hr_payroll_items i
+        where i.workspace_id=e.workspace_id and i.payroll_entry_id=e.id
+      ) totals on true
+      where e.workspace_id=new.workspace_id and e.payroll_period_id=new.id
+        and (
+          totals.earning_total <> e.gross_amount
+          or totals.deduction_total <> e.deduction_amount
+          or (totals.item_count=0 and (e.gross_amount>0 or e.deduction_amount>0))
+        )
+    ) then
+      raise exception 'Rincian komponen setiap pegawai harus lengkap dan cocok dengan total bruto serta potongan sebelum payroll dikirim.';
+    end if;
+  end if;
+  return new;
+end;
+$;
+revoke all on function public.guard_hr_payroll_submission_components() from public,anon,authenticated;
+drop trigger if exists hr_payroll_submission_components_guard on public.hr_payroll_periods;
+create trigger hr_payroll_submission_components_guard
+before update of status on public.hr_payroll_periods
+for each row execute function public.guard_hr_payroll_submission_components();
+
 commit;
