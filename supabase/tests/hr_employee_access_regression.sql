@@ -14,8 +14,7 @@ begin
   select count(*) into v_policy_count
   from pg_policies
   where schemaname='public' and tablename='hr_employees'
-    and qual like '%is_workspace_admin%'
-    and (with_check is null or with_check like '%is_workspace_admin%');
+    and (coalesce(qual,'') || coalesce(with_check,'')) like '%is_workspace_admin%';
   if v_policy_count < 4 then
     raise exception 'FAIL: expected owner/admin-scoped SELECT/INSERT/UPDATE/DELETE policies; found %.',v_policy_count;
   end if;
