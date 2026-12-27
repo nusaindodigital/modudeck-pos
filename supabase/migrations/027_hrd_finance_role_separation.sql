@@ -255,7 +255,7 @@ language sql
 stable
 security definer
 set search_path = ''
-as $
+as $$
   select e.id, e.employee_code, e.full_name, e.employment_status,
          coalesce(c.base_salary, 0)::numeric
   from public.hr_employees e
@@ -272,7 +272,7 @@ as $
   where e.workspace_id = target_workspace
     and public.is_workspace_finance(target_workspace)
   order by e.full_name;
-$;
+$$;
 revoke all on function public.get_workspace_payroll_employees(uuid) from public, anon;
 grant execute on function public.get_workspace_payroll_employees(uuid) to authenticated;
 
@@ -288,7 +288,7 @@ returns uuid
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   result_id uuid;
   next_effective_from date;
@@ -338,7 +338,7 @@ begin
 
   return result_id;
 end;
-$;
+$$;
 revoke all on function public.set_workspace_employee_compensation(uuid,uuid,numeric,date,text) from public, anon;
 grant execute on function public.set_workspace_employee_compensation(uuid,uuid,numeric,date,text) to authenticated;
 
