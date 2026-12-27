@@ -20,6 +20,7 @@ declare
   v_journal uuid;
   v_debit_total numeric(16,2);
   v_credit_total numeric(16,2);
+  v_salary_account uuid;
   v_count bigint;
   v_code text := 'RLS-' || replace(gen_random_uuid()::text,'-','');
 begin
@@ -208,6 +209,22 @@ begin
     insert into public.hr_payroll_items(workspace_id,payroll_entry_id,item_type,item_code,item_label,amount)
     values(v_workspace,v_entry,'earning','DIRECT','Direct insert',1);
     raise exception 'TEST_EXPECTED_DENIAL: Finance inserted payroll components outside the guarded RPC.';
+  exception
+    when insufficient_privilege then null;
+    when others then
+      if sqlerrm like 'TEST_EXPECTED_DENIAL:%' then raise; end if;
+      raise;
+  end;
+
+  -- Finance can prepare payroll but cannot view or alter the chart-of-account mappings.
+  select id into v_salary_account from public.chart_of_accounts
+  where workspace_id=v_workspace and code='5003' and account_type='expense' and is_active;
+  select count(*) into v_count from public.accounting_payroll_mappings where workspace_id=v_workspace;
+  if v_count<>0 then raise exception 'FAIL: Finance can read Owner/Admin payroll account mappings.'; end if;
+  begin
+    insert into public.accounting_payroll_mappings(workspace_id,item_type,item_code,account_id)
+    values(v_workspace,'earning','FINANCE-ATTEMPT',v_salary_account);
+    raise exception 'TEST_EXPECTED_DENIAL: Finance changed payroll account mappings.';
   exception
     when insufficient_privilege then null;
     when others then
