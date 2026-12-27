@@ -290,6 +290,7 @@ begin
   if length(v_code) not between 1 and 40 or p_period_start is null or p_period_end is null or p_period_end<p_period_start then
     raise exception 'Kode atau rentang periode akuntansi tidak valid.';
   end if;
+  perform pg_advisory_xact_lock(hashtext(p_workspace_id::text),hashtext('accounting-period-create'));
   if exists(select 1 from public.accounting_periods p where p.workspace_id=p_workspace_id
     and daterange(p.period_start,p.period_end,'[]') && daterange(p_period_start,p_period_end,'[]')) then
     raise exception 'Rentang periode bertumpang tindih dengan periode akuntansi yang sudah ada.';
@@ -438,6 +439,7 @@ begin
     and a.account_type='asset' and a.normal_balance='debit' and a.is_active) then
     raise exception 'Pilih akun bank aktif dengan saldo normal debit pada workspace ini.';
   end if;
+  perform pg_advisory_xact_lock(hashtext(p_workspace_id::text),hashtext(p_account_id::text));
   if exists(select 1 from public.accounting_periods p where p.workspace_id=p_workspace_id
     and p.status='closed' and daterange(p.period_start,p.period_end,'[]') && daterange(p_period_start,p_period_end,'[]')) then
     raise exception 'Tidak dapat merekonsiliasi rentang yang berada pada periode tertutup.';
