@@ -216,11 +216,11 @@ export default function App() {
     if (!accountsResult.error) setAccounts((accountsResult.data || []) as Account[])
     else if (accountsResult.error.code !== '42P01' && accountsResult.error.code !== '42501') setNotice(accountsResult.error.message)
     if (!journalResult.error) setJournalEntries((journalResult.data || []) as JournalEntry[])
+    else if (journalResult.error.code !== '42P01' && journalResult.error.code !== '42501') setNotice(journalResult.error.message)
     const hrResult = await supabase.from('hr_employees').select('id,employee_code,full_name,email,phone,department,position,employment_status,hire_date,base_salary,notes').eq('workspace_id',workspace.id).order('full_name')
     if (!hrResult.error) setHrEmployees((hrResult.data || []) as HrEmployee[])
-    else if (hrResult.error.code === '42501') setHrEmployees([])
-    else if (hrResult.error.code !== '42P01') setNotice(hrResult.error.message)
-    else if (journalResult.error.code !== '42P01' && journalResult.error.code !== '42501') setNotice(journalResult.error.message)
+    else if (hrResult.error.code === '42501' || hrResult.error.code === '42P01') setHrEmployees([])
+    else setNotice(hrResult.error.message)
     if (!m.error) {
       const workspaceMembers = (m.data || []) as Member[]
       setMembers(workspaceMembers)
