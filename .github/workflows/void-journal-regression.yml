@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feature/bank-reconciliation-smart-suggestions
     paths:
       - "supabase/migrations/**"
       - "supabase/tests/**"
