@@ -145,6 +145,29 @@ begin
     and item_type='earning' and item_code='BASE' and amount=5000000;
   if v_count <> 1 then raise exception 'FAIL: reconciled payroll component was not stored.'; end if;
 
+  -- HRD must not see compensation-linked payroll component values.
+  perform set_config('request.jwt.claim.sub',v_hrd_user::text,true);
+  perform set_config('request.jwt.claims',
+    jsonb_build_object('sub',v_hrd_user::text,'role','authenticated')::text,true);
+  select count(*) into v_count from public.hr_payroll_items where payroll_entry_id=v_entry;
+  if v_count <> 0 then raise exception 'FAIL: HRD can read payroll component details.'; end if;
+  perform set_config('request.jwt.claim.sub',v_finance_user::text,true);
+  perform set_config('request.jwt.claims',
+    jsonb_build_object('sub',v_finance_user::text,'role','authenticated')::text,true);
+  select count(*) into v_count from public.hr_payroll_items where payroll_entry_id=v_entry;
+  if v_count <> 1 then raise exception 'FAIL: Finance cannot read reconciled payroll components.'; end if;
+
+  begin
+    insert into public.hr_payroll_items(workspace_id,payroll_entry_id,item_type,item_code,item_label,amount)
+    values(v_workspace,v_entry,'earning','DIRECT','Direct insert',1);
+    raise exception 'TEST_EXPECTED_DENIAL: Finance inserted payroll components outside the guarded RPC.';
+  exception
+    when insufficient_privilege then null;
+    when others then
+      if sqlerrm like 'TEST_EXPECTED_DENIAL:%' then raise; end if;
+      raise;
+  end;
+
   -- Finance submits the prepared draft. Submission freezes the detail rows and snapshots totals.
   perform public.submit_workspace_payroll_period(v_workspace,v_period);
   select count(*) into v_count from public.hr_payroll_periods
