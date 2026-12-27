@@ -22,7 +22,7 @@ begin
   end if;
 
   select count(*) into v_posted_filter_count
-  from regexp_matches(v_def, 'je\\.id\\s+is\\s+not\\s+null', 'g');
+  from regexp_matches(v_def, 'je[.]id[[:space:]]+is[[:space:]]+not[[:space:]]+null', 'g');
   if v_posted_filter_count <> 6 then
     raise exception 'FAIL: all six opening/period/closing debit-credit aggregates must exclude unmatched non-posted journal rows; found % filters.',v_posted_filter_count;
   end if;
