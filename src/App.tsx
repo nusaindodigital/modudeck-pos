@@ -27,6 +27,7 @@ type HrAttendance = { id:string; employee_id:string; attendance_date:string; sta
 type HrLeave = { id:string; employee_id:string; leave_type:'annual'|'sick'|'permission'|'unpaid'|'other'; start_date:string; end_date:string; reason:string; status:'pending'|'approved'|'rejected'|'cancelled'; decision_note:string|null }
 type HrOvertime = { id:string; employee_id:string; overtime_date:string; start_at:string; end_at:string; minutes:number; reason:string; status:'pending'|'approved'|'rejected'|'cancelled'; decision_note:string|null }
 type PayrollEmployee = { employee_id:string; employee_code:string; full_name:string; employment_status:'active'|'inactive'|'resigned'; base_salary:number }
+type HrEmployeeCompensation = { id:string; employee_id:string; base_salary:number; effective_from:string; effective_to:string|null; notes:string|null; created_at:string }
 type HrPayrollPeriod = { id:string; period_code:string; period_start:string; period_end:string; status:'draft'|'review'|'approved'|'paid'|'void'; notes:string|null; created_at:string }
 type HrPayrollEntry = { id:string; payroll_period_id:string; employee_id:string; employee_code_snapshot:string; employee_name_snapshot:string; base_salary_snapshot:number; gross_amount:number; deduction_amount:number; net_amount:number; calculation_status:'manual_draft'|'calculated'|'reviewed'|'approved'|'paid'|'void' }
 const localDateValue = (date: Date) => { const year = date.getFullYear(); const month = String(date.getMonth() + 1).padStart(2, '0'); const day = String(date.getDate()).padStart(2, '0'); return `${year}-${month}-${day}` }
@@ -111,6 +112,7 @@ export default function App() {
   const [hrPayrollPeriods, setHrPayrollPeriods] = useState<HrPayrollPeriod[]>([])
   const [hrPayrollEntries, setHrPayrollEntries] = useState<HrPayrollEntry[]>([])
   const [payrollEmployees, setPayrollEmployees] = useState<PayrollEmployee[]>([])
+  const [compensationHistory, setCompensationHistory] = useState<HrEmployeeCompensation[]>([])
   const [hrPayrollPeriodForm, setHrPayrollPeriodForm] = useState({ period_code: monthStartValue().slice(0,7), period_start: monthStartValue(), period_end: localDateValue(new Date()), notes: '' })
   const [hrPayrollEntryForm, setHrPayrollEntryForm] = useState({ period_id: '', employee_id: '', gross_amount: '', deduction_amount: '0' })
   const [hrPayrollSaving, setHrPayrollSaving] = useState(false)
@@ -248,6 +250,12 @@ export default function App() {
     if (!payrollDirectoryResult.error) setPayrollEmployees((payrollDirectoryResult.data || []) as PayrollEmployee[])
     else if (payrollDirectoryResult.error.code === '42501' || payrollDirectoryResult.error.code === '42P01') setPayrollEmployees([])
     else setNotice(payrollDirectoryResult.error.message)
+    const compensationResult = await supabase.from('hr_employee_compensation')
+      .select('id,employee_id,base_salary,effective_from,effective_to,notes,created_at')
+      .eq('workspace_id',workspace.id).order('effective_from',{ascending:false}).limit(500)
+    if (!compensationResult.error) setCompensationHistory((compensationResult.data || []) as HrEmployeeCompensation[])
+    else if (compensationResult.error.code === '42501' || compensationResult.error.code === '42P01') setCompensationHistory([])
+    else setNotice(compensationResult.error.message)
     const [attendanceResult, leaveResult, overtimeResult] = await Promise.all([
       supabase.from('hr_attendance').select('id,employee_id,attendance_date,status,check_in_at,check_out_at,note').eq('workspace_id',workspace.id).order('attendance_date',{ascending:false}).limit(200),
       supabase.from('hr_leave_requests').select('id,employee_id,leave_type,start_date,end_date,reason,status,decision_note').eq('workspace_id',workspace.id).order('created_at',{ascending:false}).limit(200),
@@ -904,6 +912,8 @@ export default function App() {
       {page === 'payroll' && <>
          <section className="panel products-panel"><div className="panel-head"><div><h2>Data kompensasi pegawai</h2><p>Kelola gaji pokok dan tanggal mulai berlakunya. Riwayat kompensasi disimpan terpisah dari data HRD.</p></div></div>
            {payrollEmployees.length===0?<div className="empty-state">Belum ada pegawai yang dapat diproses. Minta HRD menambahkan data pegawai terlebih dahulu.</div>:<form className="expense-form" onSubmit={saveEmployeeCompensation}><label>Pegawai<select required value={compensationForm.employee_id} onChange={e=>setCompensationForm({...compensationForm,employee_id:e.target.value})}><option value="">Pilih pegawai</option>{payrollEmployees.map(e=><option key={e.employee_id} value={e.employee_id}>{e.employee_code} — {e.full_name}</option>)}</select></label><label>Gaji pokok (Rp)<input required type="number" min="0" step="1" value={compensationForm.base_salary} onChange={e=>setCompensationForm({...compensationForm,base_salary:e.target.value})}/></label><label>Berlaku mulai<input required type="date" value={compensationForm.effective_from} onChange={e=>setCompensationForm({...compensationForm,effective_from:e.target.value})}/></label><label>Catatan<input value={compensationForm.notes} onChange={e=>setCompensationForm({...compensationForm,notes:e.target.value})} placeholder="Opsional"/></label><button className="primary-btn" disabled={hrPayrollSaving}>{hrPayrollSaving?'Menyimpan...':'Simpan kompensasi'}</button></form>}
+           <div className="panel-head" style={{marginTop:24}}><div><h3>Riwayat kompensasi</h3><p>Catatan perubahan gaji dan masa berlakunya.</p></div></div>
+           {compensationHistory.length===0?<div className="empty-state">Belum ada riwayat kompensasi.</div>:<div className="table-wrap"><table><thead><tr><th>Pegawai</th><th>Gaji pokok</th><th>Berlaku mulai</th><th>Berlaku sampai</th><th>Catatan</th></tr></thead><tbody>{compensationHistory.map(item=>{const employee=payrollEmployees.find(row=>row.employee_id===item.employee_id);return <tr key={item.id}><td><b>{employee?.employee_code || 'Pegawai'}</b><small>{employee?.full_name || item.employee_id}</small></td><td>{money(Number(item.base_salary)||0)}</td><td>{new Date(item.effective_from+'T00:00:00').toLocaleDateString('id-ID')}</td><td>{item.effective_to?new Date(item.effective_to+'T00:00:00').toLocaleDateString('id-ID'):'Berjalan'}</td><td>{item.notes || '—'}</td></tr>})}</tbody></table></div>}
          </section>
 
         <section className="panel products-panel"><div className="panel-head"><div><h2>Periode penggajian</h2><p>Buat periode payroll dan kelola catatan gaji per pegawai. Semua nominal dimasukkan manual; belum ada rumus pajak, BPJS, THR, atau lembur otomatis.</p></div><span className="role-pill">{hrPayrollPeriods.length} PERIODE</span></div>
