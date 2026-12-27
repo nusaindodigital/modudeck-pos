@@ -111,6 +111,12 @@ jobs:
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/role_boundary_regression.sql
 
+      - name: Run Warehouse product read-only RLS regression
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/warehouse_product_rls_regression.sql
+
       - name: Run cross-tenant workspace ID tampering regression
         env:
           SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
