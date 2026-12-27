@@ -98,8 +98,7 @@ begin
   insert into public.journal_lines(workspace_id,journal_entry_id,account_id,description,debit,credit)
   values
     (v_workspace,v_entry,v_bank,'[TEST] Bank incoming',100000,0),
-    (v_workspace,v_entry,v_equity,'[TEST] Counterpart',0,100000)
-  returning id into v_bank_line;
+    (v_workspace,v_entry,v_equity,'[TEST] Counterpart',0,100000);
   select id into v_bank_line from public.journal_lines
   where journal_entry_id=v_entry and account_id=v_bank limit 1;
   v_closing:=v_opening+100000;
