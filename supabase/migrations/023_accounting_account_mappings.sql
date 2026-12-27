@@ -94,7 +94,7 @@ begin
 
   return new;
 end;
-$;
+$$;
 
 drop trigger if exists seed_workspace_accounting_mappings_after_coa on public.workspaces;
 create trigger seed_workspace_accounting_mappings_after_coa
