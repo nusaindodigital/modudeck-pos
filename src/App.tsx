@@ -668,7 +668,7 @@ export default function App() {
         return ['Penjualan',sale.invoice_no,new Date(sale.created_at).toLocaleString('id-ID'),sale.payment_method,'',sale.subtotal,sale.discount,sale.total,cost,Number(sale.total)-cost]
       }),
       ...activeExpenses.map(expense => ['Pengeluaran','',expense.expense_date,expense.category,expense.description,'','',expense.amount,'',''])]
-    const csv = rows.map(row => row.map(value => '"' + String(value ?? '').replace(/"/g, '""') + '"').join(',')).join('\\r\\n')
+    const csv = rows.map(row => row.map(value => '"' + String(value ?? '').replace(/"/g, '""') + '"').join(',')).join('\r\n')
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
