@@ -30,6 +30,8 @@ type PayrollEmployee = { employee_id:string; employee_code:string; full_name:str
 type HrEmployeeCompensation = { id:string; employee_id:string; base_salary:number; effective_from:string; effective_to:string|null; notes:string|null; created_at:string }
 type HrPayrollPeriod = { id:string; period_code:string; period_start:string; period_end:string; status:'draft'|'review'|'approved'|'paid'|'void'; notes:string|null; created_at:string; reviewed_entry_count?:number|null; reviewed_net_amount?:number|null; reviewed_by?:string|null; approved_by?:string|null; paid_by?:string|null }
 type HrPayrollEntry = { id:string; payroll_period_id:string; employee_id:string; employee_code_snapshot:string; employee_name_snapshot:string; base_salary_snapshot:number; gross_amount:number; deduction_amount:number; net_amount:number; calculation_status:'manual_draft'|'calculated'|'reviewed'|'approved'|'paid'|'void' }
+type HrPayrollItem = { id:string; payroll_entry_id:string; item_type:'earning'|'deduction'; item_code:string; item_label:string; amount:number; source:'manual'|'attendance'|'overtime'|'statutory'|'system'; notes:string|null }
+type HrPayrollItemDraft = { item_type:'earning'|'deduction'; item_code:string; item_label:string; amount:string; source:'manual'|'attendance'|'overtime'|'statutory'|'system'; notes:string }
 type HrPayrollAuditEvent = { id:string; payroll_period_id:string; event_type:'submitted'|'approved'|'paid'|'voided'; from_status:string; to_status:string; actor_id:string|null; occurred_at:string; details:Record<string,unknown> }
 const localDateValue = (date: Date) => { const year = date.getFullYear(); const month = String(date.getMonth() + 1).padStart(2, '0'); const day = String(date.getDate()).padStart(2, '0'); return `${year}-${month}-${day}` }
 const monthStartValue = () => { const now = new Date(); return localDateValue(new Date(now.getFullYear(), now.getMonth(), 1)) }
@@ -112,7 +114,11 @@ export default function App() {
   const [hrOvertime, setHrOvertime] = useState<HrOvertime[]>([])
   const [hrPayrollPeriods, setHrPayrollPeriods] = useState<HrPayrollPeriod[]>([])
   const [hrPayrollEntries, setHrPayrollEntries] = useState<HrPayrollEntry[]>([])
+  const [hrPayrollItems, setHrPayrollItems] = useState<HrPayrollItem[]>([])
   const [hrPayrollAuditEvents, setHrPayrollAuditEvents] = useState<HrPayrollAuditEvent[]>([])
+  const [selectedPayrollEntryId, setSelectedPayrollEntryId] = useState('')
+  const [payrollItemDrafts, setPayrollItemDrafts] = useState<HrPayrollItemDraft[]>([])
+  const [payrollItemForm, setPayrollItemForm] = useState<HrPayrollItemDraft>({item_type:'earning',item_code:'BASE',item_label:'Gaji pokok',amount:'',source:'manual',notes:''})
   const [payrollEmployees, setPayrollEmployees] = useState<PayrollEmployee[]>([])
   const [compensationHistory, setCompensationHistory] = useState<HrEmployeeCompensation[]>([])
   const [hrPayrollPeriodForm, setHrPayrollPeriodForm] = useState({ period_code: monthStartValue().slice(0,7), period_start: monthStartValue(), period_end: localDateValue(new Date()), notes: '' })
@@ -266,13 +272,15 @@ export default function App() {
     if (!attendanceResult.error) setHrAttendance((attendanceResult.data||[]) as HrAttendance[]); else if (!['42P01','42501'].includes(attendanceResult.error.code||'')) setNotice(attendanceResult.error.message)
     if (!leaveResult.error) setHrLeaves((leaveResult.data||[]) as HrLeave[]); else if (!['42P01','42501'].includes(leaveResult.error.code||'')) setNotice(leaveResult.error.message)
     if (!overtimeResult.error) setHrOvertime((overtimeResult.data||[]) as HrOvertime[]); else if (!['42P01','42501'].includes(overtimeResult.error.code||'')) setNotice(overtimeResult.error.message)
-    const [payrollPeriodsResult, payrollEntriesResult, payrollAuditResult] = await Promise.all([
+    const [payrollPeriodsResult, payrollEntriesResult, payrollItemsResult, payrollAuditResult] = await Promise.all([
       supabase.from('hr_payroll_periods').select('id,period_code,period_start,period_end,status,notes,created_at,reviewed_entry_count,reviewed_net_amount,reviewed_by,approved_by,paid_by').eq('workspace_id',workspace.id).order('period_start',{ascending:false}).limit(36),
       supabase.from('hr_payroll_entries').select('id,payroll_period_id,employee_id,employee_code_snapshot,employee_name_snapshot,base_salary_snapshot,gross_amount,deduction_amount,net_amount,calculation_status').eq('workspace_id',workspace.id).order('created_at',{ascending:false}).limit(1000),
+      supabase.from('hr_payroll_items').select('id,payroll_entry_id,item_type,item_code,item_label,amount,source,notes').eq('workspace_id',workspace.id).order('created_at',{ascending:true}).limit(5000),
       supabase.from('hr_payroll_audit_log').select('id,payroll_period_id,event_type,from_status,to_status,actor_id,occurred_at,details').eq('workspace_id',workspace.id).order('occurred_at',{ascending:false}).limit(250)
     ])
     if (!payrollPeriodsResult.error) setHrPayrollPeriods((payrollPeriodsResult.data||[]) as HrPayrollPeriod[]); else if (!['42P01','42501'].includes(payrollPeriodsResult.error.code||'')) setNotice(payrollPeriodsResult.error.message)
     if (!payrollEntriesResult.error) setHrPayrollEntries((payrollEntriesResult.data||[]) as HrPayrollEntry[]); else if (!['42P01','42501'].includes(payrollEntriesResult.error.code||'')) setNotice(payrollEntriesResult.error.message)
+    if (!payrollItemsResult.error) setHrPayrollItems((payrollItemsResult.data||[]) as HrPayrollItem[]); else if (!['42P01','42501'].includes(payrollItemsResult.error.code||'')) setNotice(payrollItemsResult.error.message)
     if (!payrollAuditResult.error) setHrPayrollAuditEvents((payrollAuditResult.data||[]) as HrPayrollAuditEvent[]); else if (!['42P01','42501'].includes(payrollAuditResult.error.code||'')) setNotice(payrollAuditResult.error.message)
     if (!m.error) {
       const workspaceMembers = (m.data || []) as Member[]
@@ -448,6 +456,57 @@ export default function App() {
     if (error) setNotice(error.code==='23505'?'Pegawai ini sudah memiliki entri pada periode payroll tersebut.':error.message)
     else { setHrPayrollEntryForm(prev=>({...prev,employee_id:'',gross_amount:'',deduction_amount:'0'})); await loadData(); setNotice('Entri payroll draft berhasil disimpan.') }
     setHrPayrollSaving(false)
+  }
+
+  function openPayrollComponents(entry: HrPayrollEntry) {
+    setSelectedPayrollEntryId(entry.id)
+    setPayrollItemDrafts(hrPayrollItems.filter(item=>item.payroll_entry_id===entry.id).map(item=>({
+      item_type:item.item_type,item_code:item.item_code,item_label:item.item_label,
+      amount:String(item.amount),source:item.source,notes:item.notes||''
+    })))
+    setPayrollItemForm({item_type:'earning',item_code:'',item_label:'',amount:'',source:'manual',notes:''})
+  }
+
+  function addPayrollComponent(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const amount=Number(payrollItemForm.amount)
+    if(!payrollItemForm.item_code.trim()||!payrollItemForm.item_label.trim()||!Number.isFinite(amount)||amount<=0){
+      setNotice('Lengkapi kode, nama komponen, dan nominal lebih dari nol.');return
+    }
+    setPayrollItemDrafts(prev=>[...prev,{...payrollItemForm,amount:String(amount)}])
+    setPayrollItemForm(prev=>({...prev,item_code:'',item_label:'',amount:'',notes:''}))
+  }
+
+  async function savePayrollComponents(entry: HrPayrollEntry) {
+    if(!supabase||!workspace||hrPayrollSaving)return
+    const items=payrollItemDrafts.map(item=>({...item,amount:Number(item.amount)}))
+    const earning=items.filter(item=>item.item_type==='earning').reduce((sum,item)=>sum+item.amount,0)
+    const deduction=items.filter(item=>item.item_type==='deduction').reduce((sum,item)=>sum+item.amount,0)
+    if(Math.round(earning*100)!==Math.round(Number(entry.gross_amount)*100)||Math.round(deduction*100)!==Math.round(Number(entry.deduction_amount)*100)){
+      setNotice('Rincian belum cocok. Total penghasilan harus '+money(Number(entry.gross_amount))+' dan total potongan harus '+money(Number(entry.deduction_amount))+'.');return
+    }
+    setHrPayrollSaving(true);setNotice('')
+    const {error}=await supabase.rpc('set_workspace_payroll_entry_items',{
+      target_workspace:workspace.id,target_entry:entry.id,p_items:items
+    })
+    if(error)setNotice(error.message)
+    else{await loadData();setSelectedPayrollEntryId('');setPayrollItemDrafts([]);setNotice('Rincian komponen payroll berhasil disimpan dan cocok dengan total entri.')}
+    setHrPayrollSaving(false)
+  }
+
+  function printPayrollPayslip(entry: HrPayrollEntry, period: HrPayrollPeriod) {
+    if(period.status!=='paid'){setNotice('Slip gaji hanya tersedia setelah periode ditandai dibayar.');return}
+    const items=hrPayrollItems.filter(item=>item.payroll_entry_id===entry.id)
+    const earning=items.filter(item=>item.item_type==='earning')
+    const deductions=items.filter(item=>item.item_type==='deduction')
+    const escapeHtml=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]||char))
+    const date=(value:string)=>new Date(value+'T00:00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'long',year:'numeric'})
+    const line=(item:HrPayrollItem)=>'<tr><td>'+escapeHtml(item.item_label)+'</td><td class="amount">'+money(Number(item.amount))+'</td></tr>'
+    const html='<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Slip Gaji '+escapeHtml(entry.employee_code_snapshot)+'</title><style>@page{size:A4;margin:16mm}*{box-sizing:border-box}body{font:13px Arial,sans-serif;color:#17202a}h1{font-size:22px;margin:0 0 5px}.muted{color:#667085}.header{border-bottom:2px solid #17202a;padding-bottom:14px;margin-bottom:20px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;margin:18px 0 24px}.meta div{padding:7px 0;border-bottom:1px solid #e5e7eb}.meta b{display:block;margin-bottom:4px}.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}h2{font-size:14px;margin:0 0 8px}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #e5e7eb;text-align:left}.amount{text-align:right;white-space:nowrap}.total{margin-top:20px;margin-left:auto;width:48%;border:1px solid #d0d5dd;padding:14px}.total div{display:flex;justify-content:space-between;padding:5px 0}.net{font-size:18px;font-weight:bold;border-top:2px solid #17202a;margin-top:8px;padding-top:10px!important}.sign{display:grid;grid-template-columns:1fr 1fr;gap:80px;margin-top:55px;text-align:center}.sign div{border-top:1px solid #98a2b3;padding-top:8px}.foot{margin-top:28px;font-size:10px;color:#667085}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><div class="header"><h1>'+escapeHtml(workspace?.name||'MODUDECK POS')+'</h1><div class="muted">SLIP GAJI / PAYSLIP</div></div><div class="meta"><div><b>Nama Pegawai</b>'+escapeHtml(entry.employee_name_snapshot)+'</div><div><b>Kode Pegawai</b>'+escapeHtml(entry.employee_code_snapshot)+'</div><div><b>Periode</b>'+escapeHtml(period.period_code)+'</div><div><b>Rentang Periode</b>'+date(period.period_start)+' — '+date(period.period_end)+'</div><div><b>Status Pembayaran</b>Sudah dibayar</div><div><b>Tanggal Pembayaran</b>'+escapeHtml(period.paid_by?date(new Date().toISOString().slice(0,10)):'—')+'</div></div><div class="cols"><section><h2>PENGHASILAN</h2><table><tbody>'+(earning.length?earning.map(line).join(''):'<tr><td colspan="2">Tidak ada rincian</td></tr>')+'</tbody></table></section><section><h2>POTONGAN</h2><table><tbody>'+(deductions.length?deductions.map(line).join(''):'<tr><td colspan="2">Tidak ada potongan</td></tr>')+'</tbody></table></section></div><div class="total"><div><span>Total Penghasilan</span><b>'+money(Number(entry.gross_amount))+'</b></div><div><span>Total Potongan</span><b>'+money(Number(entry.deduction_amount))+'</b></div><div class="net"><span>Gaji Bersih</span><span>'+money(Number(entry.net_amount))+'</span></div></div><div class="sign"><div>Pegawai</div><div>Bagian Keuangan / Perusahaan</div></div><div class="foot">Dokumen ini dibuat secara elektronik oleh MODUDECK POS. Simpan sebagai dokumen pribadi. Dicetak: '+new Date().toLocaleString('id-ID')+'</div></body></html>'
+    const printWindow=window.open('','_blank','width=900,height=700')
+    if(!printWindow){setNotice('Popup diblokir browser. Izinkan popup untuk mengunduh slip gaji.');return}
+    printWindow.document.open();printWindow.document.write(html);printWindow.document.close()
+    printWindow.onload=()=>{printWindow.focus();printWindow.print()}
   }
 
   function exportPayrollCsv(period: HrPayrollPeriod) {
