@@ -49,6 +49,14 @@ begin
     raise exception 'FAIL: anonymous users must not execute payroll component RPC.';
   end if;
 
+  if not exists (
+    select 1 from pg_trigger
+    where tgrelid='public.hr_payroll_periods'::regclass
+      and tgname='hr_payroll_submission_components_guard' and not tgisinternal
+  ) then
+    raise exception 'FAIL: payroll submission must enforce component reconciliation at database level.';
+  end if;
+
   raise notice 'PASS: payroll component writes are available only through the tenant-checked Finance RPC, with read-only RLS access.';
 end
 $payroll_components$;
