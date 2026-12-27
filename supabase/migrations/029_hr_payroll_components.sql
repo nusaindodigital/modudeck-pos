@@ -105,7 +105,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 begin
   if old.status='draft' and new.status='review' then
     if exists (
@@ -130,7 +130,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 revoke all on function public.guard_hr_payroll_submission_components() from public,anon,authenticated;
 drop trigger if exists hr_payroll_submission_components_guard on public.hr_payroll_periods;
 create trigger hr_payroll_submission_components_guard
