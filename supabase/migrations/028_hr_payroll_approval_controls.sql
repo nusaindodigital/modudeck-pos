@@ -61,6 +61,16 @@ begin
     raise exception 'Periode payroll baru harus berstatus draft.';
   end if;
   new.created_by := auth.uid();
+  new.reviewed_by := null;
+  new.reviewed_at := null;
+  new.approved_by := null;
+  new.approved_at := null;
+  new.paid_by := null;
+  new.paid_at := null;
+  new.reviewed_entry_count := null;
+  new.reviewed_gross_amount := null;
+  new.reviewed_deduction_amount := null;
+  new.reviewed_net_amount := null;
   return new;
 end;
 $;
@@ -75,6 +85,9 @@ language plpgsql
 set search_path = ''
 as $
 begin
+  if tg_op = 'DELETE' and pg_trigger_depth() > 1 then
+    return old;
+  end if;
   raise exception 'Riwayat audit payroll bersifat append-only dan tidak dapat diubah atau dihapus.';
 end;
 $;
@@ -119,6 +132,10 @@ begin
 
   if period_status is distinct from 'draft' then
     raise exception 'Rincian payroll hanya dapat diubah saat periode berstatus draft.';
+  end if;
+  if tg_table_name = 'hr_payroll_entries' and tg_op <> 'DELETE'
+     and new.calculation_status <> 'manual_draft' then
+    raise exception 'Entri baru hanya boleh berstatus manual_draft; status proses mengikuti periode payroll.';
   end if;
 
   if tg_op = 'DELETE' then return old; end if;
