@@ -52,7 +52,6 @@ begin
     on je.id=jl.journal_entry_id and je.workspace_id=jl.workspace_id
    and je.status='posted' and je.entry_date <= p_date_to
   where coa.workspace_id=p_workspace_id
-    and (je.id is not null or jl.id is null)
   group by coa.id,coa.code,coa.name,coa.account_type,coa.normal_balance
   order by coa.code;
 end;
