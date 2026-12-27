@@ -15,7 +15,7 @@ returns table (
   period_debit numeric, period_credit numeric, closing_debit numeric, closing_credit numeric
 )
 language plpgsql security definer set search_path = ''
-as $$$
+as $$
 begin
   if auth.uid() is null or not public.is_workspace_admin(p_workspace_id) then
     raise exception 'Hanya Owner atau Admin workspace yang dapat melihat laporan akuntansi.';
@@ -391,7 +391,7 @@ $$;
 create or replace function public.reopen_workspace_bank_reconciliation(
   p_workspace_id uuid,p_reconciliation_id uuid,p_reason text
 ) returns void language plpgsql security definer set search_path=''
-as $
+as $$
 declare r public.accounting_bank_reconciliations%rowtype;
 begin
   if auth.uid() is null or not public.is_workspace_admin(p_workspace_id) then
