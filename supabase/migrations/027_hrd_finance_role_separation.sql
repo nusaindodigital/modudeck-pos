@@ -236,4 +236,40 @@ begin
 end;
 $$;
 
+
+-- Finance receives a minimal employee directory plus current compensation for payroll.
+-- It does not receive employee email, phone, notes, or HR operational records.
+create or replace function public.get_workspace_payroll_employees(target_workspace uuid)
+returns table (
+  employee_id uuid,
+  employee_code text,
+  full_name text,
+  employment_status text,
+  base_salary numeric
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $
+  select e.id, e.employee_code, e.full_name, e.employment_status,
+         coalesce(c.base_salary, 0)::numeric
+  from public.hr_employees e
+  left join lateral (
+    select ec.base_salary
+    from public.hr_employee_compensation ec
+    where ec.workspace_id = e.workspace_id
+      and ec.employee_id = e.id
+      and ec.effective_from <= current_date
+      and (ec.effective_to is null or ec.effective_to >= current_date)
+    order by ec.effective_from desc, ec.created_at desc
+    limit 1
+  ) c on true
+  where e.workspace_id = target_workspace
+    and public.is_workspace_finance(target_workspace)
+  order by e.full_name;
+$;
+revoke all on function public.get_workspace_payroll_employees(uuid) from public, anon;
+grant execute on function public.get_workspace_payroll_employees(uuid) to authenticated;
+
 commit;
