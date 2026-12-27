@@ -193,7 +193,7 @@ export default function App() {
       else if(descriptionOverlap>=0.35)reasons.push('Keterangan mirip')
       reasons.push('Nominal dan arah cocok')
       return {candidate,score:Math.min(100,50+datePoints+refPoints+descriptionPoints),reasons}
-    }).sort((a,b)=>b.score-a.score||a.candidate.entryDate.localeCompare(b.candidate.entryDate)||a.candidate.entryNo.localeCompare(b.candidate.entryNo))
+    }).sort((a,b)=>b.score-a.score||a.candidate.entry_date.localeCompare(b.candidate.entry_date)||a.candidate.entry_no.localeCompare(b.candidate.entry_no))
   }
 
   const [bankReopenReason, setBankReopenReason] = useState('')
