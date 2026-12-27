@@ -552,13 +552,25 @@ export default function App() {
   }
 
   async function matchBankStatementLine(line: BankStatementLine) {
-    if (!supabase || !workspace || !bankCandidateSelection[line.id]) { setNotice('Pilih jurnal buku besar yang sesuai terlebih dahulu.'); return }
+    const selectedJournalLineId=bankCandidateSelection[line.id]
+    if (!supabase || !workspace || !selectedJournalLineId) { setNotice('Pilih jurnal buku besar yang sesuai terlebih dahulu.'); return }
+    const candidateStillAvailable=getBankMatchSuggestions(line).some(item=>item.candidate.journal_line_id===selectedJournalLineId)
+    if(!candidateStillAvailable) {
+      setBankCandidateSelection(prev=>{const next={...prev};delete next[line.id];return next})
+      setNotice('Pilihan jurnal sudah tidak tersedia atau telah dipilih untuk mutasi lain. Silakan pilih kandidat terbaru.')
+      return
+    }
     setBankLineSaving(true)
     const {error}=await supabase.rpc('match_workspace_bank_statement_line',{
-      p_workspace_id:workspace.id,p_statement_line_id:line.id,p_journal_line_id:bankCandidateSelection[line.id]
+      p_workspace_id:workspace.id,p_statement_line_id:line.id,p_journal_line_id:selectedJournalLineId
     })
     if(error)setNotice(error.message)
-    else { setNotice('Mutasi berhasil dicocokkan.'); await loadData() }
+    else {
+      setBankCandidateSelection(prev=>{const next={...prev};delete next[line.id];return next})
+      setBankSuggestionExpanded(prev=>{const next={...prev};delete next[line.id];return next})
+      setNotice('Mutasi berhasil dicocokkan.')
+      await loadData()
+    }
     setBankLineSaving(false)
   }
 
@@ -567,7 +579,12 @@ export default function App() {
     setBankLineSaving(true)
     const {error}=await supabase.rpc('unmatch_workspace_bank_statement_line',{p_workspace_id:workspace.id,p_statement_line_id:line.id})
     if(error)setNotice(error.message)
-    else { setNotice('Pencocokan mutasi dibatalkan.'); await loadData() }
+    else {
+      setBankCandidateSelection(prev=>{const next={...prev};delete next[line.id];return next})
+      setBankSuggestionExpanded(prev=>{const next={...prev};delete next[line.id];return next})
+      setNotice('Pencocokan mutasi dibatalkan.')
+      await loadData()
+    }
     setBankLineSaving(false)
   }
 
@@ -1411,7 +1428,7 @@ export default function App() {
           <label>Saldo akhir rekening koran (Rp)<input required type="number" step="0.01" value={bankReconciliationForm.closing_balance} onChange={e=>setBankReconciliationForm({...bankReconciliationForm,closing_balance:e.target.value})}/></label>
           <button className="primary-btn" disabled={bankReconciliationSaving}>{bankReconciliationSaving?'Membuat...':'Buat rekonsiliasi'}</button>
         </form>
-        {bankReconciliations.length>0&&<label style={{display:'block',marginTop:18}}>Pilih rekonsiliasi<select value={selectedBankReconciliationId} onChange={e=>setSelectedBankReconciliationId(e.target.value)}>{bankReconciliations.map(item=>{const account=accounts.find(a=>a.id===item.account_id);return <option key={item.id} value={item.id}>{account?.code||'Akun'} · {item.period_start} — {item.period_end} · {item.status==='reconciled'?'Final':'Draft'}</option>})}</select></label>}
+        {bankReconciliations.length>0&&<label style={{display:'block',marginTop:18}}>Pilih rekonsiliasi<select value={selectedBankReconciliationId} onChange={e=>{setSelectedBankReconciliationId(e.target.value);setBankCandidateSelection({});setBankSuggestionExpanded({});setBankCsvFile(null);setBankCsvHeaders([]);setBankCsvRecords([])}}>{bankReconciliations.map(item=>{const account=accounts.find(a=>a.id===item.account_id);return <option key={item.id} value={item.id}>{account?.code||'Akun'} · {item.period_start} — {item.period_end} · {item.status==='reconciled'?'Final':'Draft'}</option>})}</select></label>}
         {!selectedBankReconciliation?<div className="empty-state"><Wallet size={26}/><b>Belum ada rekonsiliasi bank</b><span>Buat rekonsiliasi untuk mulai memasukkan mutasi rekening koran.</span></div>:<><div className="stats-grid" style={{marginTop:16}}><article className="stat-card"><span>Saldo awal</span><strong>{money(Number(selectedBankReconciliation.statement_opening_balance))}</strong></article><article className="stat-card"><span>Saldo akhir rekening koran</span><strong>{money(Number(selectedBankReconciliation.statement_closing_balance))}</strong></article><article className="stat-card"><span>Mutasi dicocokkan</span><strong>{bankStatementLines.filter(line=>line.matched_journal_line_id).length}/{bankStatementLines.length}</strong><small>{selectedBankReconciliation.status==='reconciled'?'Rekonsiliasi final':'Belum final'}</small></article></div>
           {selectedBankReconciliation.status==='draft'&&<div className="panel" style={{marginTop:16,padding:16}}>
             <div className="panel-head"><div><h3>Impor mutasi dari CSV</h3><p>Unggah rekening koran, petakan kolom, lalu periksa pratinjau sebelum disimpan.</p></div><span className="role-pill">MAKS. 2.000 BARIS</span></div>
