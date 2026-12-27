@@ -14,6 +14,8 @@ This matrix describes frontend navigation and visibility. PostgreSQL RLS policie
 | Cash shifts | Yes | Yes | Yes | No |
 | Record and review expenses | Yes | Yes | Yes | No |
 | Accounting and journal views | Yes | Yes | No | No |
+| HR employee, attendance, leave and overtime management | Yes | Yes | No | No |
+| Payroll periods, salary snapshots and payroll entries | Yes | Yes | No | No |
 | Activity audit | Yes | Yes | No | No |
 | Workspace settings view | Yes | Yes | No | No |
 | Change workspace identity and branding | Yes | No | No | No |
