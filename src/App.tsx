@@ -460,10 +460,15 @@ export default function App() {
 
   function openPayrollComponents(entry: HrPayrollEntry) {
     setSelectedPayrollEntryId(entry.id)
-    setPayrollItemDrafts(hrPayrollItems.filter(item=>item.payroll_entry_id===entry.id).map(item=>({
+    const existing=hrPayrollItems.filter(item=>item.payroll_entry_id===entry.id).map(item=>({
       item_type:item.item_type,item_code:item.item_code,item_label:item.item_label,
       amount:String(item.amount),source:item.source,notes:item.notes||''
-    })))
+    }))
+    setPayrollItemDrafts(existing.length?existing:(Number(entry.base_salary_snapshot)>0?[{
+      item_type:'earning',item_code:'BASE',item_label:'Gaji pokok',
+      amount:String(Math.min(Number(entry.base_salary_snapshot),Number(entry.gross_amount))),
+      source:'manual',notes:''
+    }]:[]))
     setPayrollItemForm({item_type:'earning',item_code:'',item_label:'',amount:'',source:'manual',notes:''})
   }
 
