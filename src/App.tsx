@@ -22,6 +22,8 @@ type ActivityAudit = { id: string; table_name: string; record_id: string; action
 type ActorProfile = { id: string; full_name: string }
 type Account = { id: string; code: string; name: string; account_type: 'asset'|'liability'|'equity'|'revenue'|'expense'; normal_balance: 'debit'|'credit'; is_system: boolean; is_active: boolean }
 type JournalEntry = { id: string; entry_no: string; entry_date: string; description: string; source_type: string|null; status: 'draft'|'posted'|'reversed'; created_at: string }
+type PayrollAccountingSetting = { workspace_id:string; payroll_payable_account_id:string }
+type PayrollAccountingMapping = { id:string; item_type:'earning'|'deduction'; item_code:string; account_id:string }
 type HrEmployee = { id: string; employee_code: string; full_name: string; email: string|null; phone: string|null; department: string|null; position: string|null; employment_status: 'active'|'inactive'|'resigned'; hire_date: string|null; notes: string|null }
 type HrAttendance = { id:string; employee_id:string; attendance_date:string; status:'present'|'late'|'absent'|'sick'|'permission'|'leave'; check_in_at:string|null; check_out_at:string|null; note:string|null }
 type HrLeave = { id:string; employee_id:string; leave_type:'annual'|'sick'|'permission'|'unpaid'|'other'; start_date:string; end_date:string; reason:string; status:'pending'|'approved'|'rejected'|'cancelled'; decision_note:string|null }
@@ -106,6 +108,10 @@ export default function App() {
   const [activityAudit, setActivityAudit] = useState<ActivityAudit[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([])
+  const [payrollAccountingSetting, setPayrollAccountingSetting] = useState<PayrollAccountingSetting|null>(null)
+  const [payrollAccountingMappings, setPayrollAccountingMappings] = useState<PayrollAccountingMapping[]>([])
+  const [payrollAccountingForm, setPayrollAccountingForm] = useState({item_type:'earning' as 'earning'|'deduction',item_code:'',account_id:''})
+  const [payrollAccountingSaving, setPayrollAccountingSaving] = useState(false)
   const [hrEmployees, setHrEmployees] = useState<HrEmployee[]>([])
   const [hrForm, setHrForm] = useState({ employee_code: '', full_name: '', email: '', phone: '', department: '', position: '', hire_date: '' })
   const [hrSaving, setHrSaving] = useState(false)
@@ -250,6 +256,14 @@ export default function App() {
     else if (accountsResult.error.code !== '42P01' && accountsResult.error.code !== '42501') setNotice(accountsResult.error.message)
     if (!journalResult.error) setJournalEntries((journalResult.data || []) as JournalEntry[])
     else if (journalResult.error.code !== '42P01' && journalResult.error.code !== '42501') setNotice(journalResult.error.message)
+    const [payrollAccountingSettingResult,payrollAccountingMappingsResult] = await Promise.all([
+      supabase.from('accounting_payroll_settings').select('workspace_id,payroll_payable_account_id').eq('workspace_id',workspace.id).maybeSingle(),
+      supabase.from('accounting_payroll_mappings').select('id,item_type,item_code,account_id').eq('workspace_id',workspace.id).order('item_type').order('item_code')
+    ])
+    if (!payrollAccountingSettingResult.error) setPayrollAccountingSetting((payrollAccountingSettingResult.data||null) as PayrollAccountingSetting|null)
+    else if (!['42P01','42501'].includes(payrollAccountingSettingResult.error.code||'')) setNotice(payrollAccountingSettingResult.error.message)
+    if (!payrollAccountingMappingsResult.error) setPayrollAccountingMappings((payrollAccountingMappingsResult.data||[]) as PayrollAccountingMapping[])
+    else if (!['42P01','42501'].includes(payrollAccountingMappingsResult.error.code||'')) setNotice(payrollAccountingMappingsResult.error.message)
     const hrResult = await supabase.from('hr_employees').select('id,employee_code,full_name,email,phone,department,position,employment_status,hire_date,notes').eq('workspace_id',workspace.id).order('full_name')
     if (!hrResult.error) setHrEmployees((hrResult.data || []) as HrEmployee[])
     else if (hrResult.error.code === '42501' || hrResult.error.code === '42P01') setHrEmployees([])
@@ -562,6 +576,53 @@ export default function App() {
         : 'Periode payroll berhasil dibatalkan.')
     }
     setHrPayrollSaving(false)
+  }
+
+  async function savePayrollPayableAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if(!supabase||!workspace||!['owner','admin'].includes(currentRole)||!payrollAccountingSetting?.payroll_payable_account_id)return
+    setPayrollAccountingSaving(true);setNotice('')
+    const {error}=await supabase.from('accounting_payroll_settings').upsert({
+      workspace_id:workspace.id,payroll_payable_account_id:payrollAccountingSetting.payroll_payable_account_id
+    },{onConflict:'workspace_id'})
+    if(error)setNotice(error.message)
+    else{await loadData();setNotice('Akun utang gaji berhasil disimpan.')}
+    setPayrollAccountingSaving(false)
+  }
+
+  async function savePayrollAccountingMapping(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault()
+    if(!supabase||!workspace||!['owner','admin'].includes(currentRole)||payrollAccountingSaving)return
+    const itemCode=payrollAccountingForm.item_code.trim().toUpperCase()
+    if(!itemCode||!payrollAccountingForm.account_id){setNotice('Isi kode komponen dan pilih akun.');return}
+    setPayrollAccountingSaving(true);setNotice('')
+    const {error}=await supabase.from('accounting_payroll_mappings').upsert({
+      workspace_id:workspace.id,item_type:payrollAccountingForm.item_type,
+      item_code:itemCode,account_id:payrollAccountingForm.account_id
+    },{onConflict:'workspace_id,item_type,item_code'})
+    if(error)setNotice(error.message)
+    else{setPayrollAccountingForm(prev=>({...prev,item_code:''}));await loadData();setNotice('Pemetaan komponen payroll berhasil disimpan.')}
+    setPayrollAccountingSaving(false)
+  }
+
+  async function deletePayrollAccountingMapping(mapping: PayrollAccountingMapping) {
+    if(!supabase||!workspace||!['owner','admin'].includes(currentRole)||payrollAccountingSaving)return
+    if(!window.confirm('Hapus pemetaan '+mapping.item_type+' '+mapping.item_code+'? Payroll dengan kode ini tidak dapat dibayar sampai dipetakan kembali.'))return
+    setPayrollAccountingSaving(true);setNotice('')
+    const {error}=await supabase.from('accounting_payroll_mappings').delete().eq('workspace_id',workspace.id).eq('id',mapping.id)
+    if(error)setNotice(error.message)
+    else{await loadData();setNotice('Pemetaan berhasil dihapus.')}
+    setPayrollAccountingSaving(false)
+  }
+
+  async function updatePayrollAccountingMapping(mapping: PayrollAccountingMapping) {
+    if(!supabase||!workspace||!['owner','admin'].includes(currentRole)||payrollAccountingSaving)return
+    setPayrollAccountingSaving(true);setNotice('')
+    const {error}=await supabase.from('accounting_payroll_mappings').update({account_id:mapping.account_id})
+      .eq('workspace_id',workspace.id).eq('id',mapping.id)
+    if(error)setNotice(error.message)
+    else{await loadData();setNotice('Akun komponen payroll berhasil diperbarui.')}
+    setPayrollAccountingSaving(false)
   }
 
   async function addExpense(event: FormEvent<HTMLFormElement>) {
