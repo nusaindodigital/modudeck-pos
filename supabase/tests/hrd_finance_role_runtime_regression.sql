@@ -118,6 +118,33 @@ begin
       raise;
   end;
 
+  -- Finance must provide a component breakdown that reconciles exactly to the payroll entry.
+  begin
+    perform public.set_workspace_payroll_entry_items(
+      v_workspace,v_entry,
+      jsonb_build_array(jsonb_build_object(
+        'item_type','earning','item_code','BASE','item_label','Gaji pokok',
+        'amount',4999999,'source','manual'
+      ))
+    );
+    raise exception 'TEST_EXPECTED_DENIAL: mismatched payroll components were accepted.';
+  exception
+    when others then
+      if sqlerrm like 'TEST_EXPECTED_DENIAL:%' then raise; end if;
+      if sqlerrm not like '%Total komponen tidak cocok%' then raise; end if;
+  end;
+  perform public.set_workspace_payroll_entry_items(
+    v_workspace,v_entry,
+    jsonb_build_array(jsonb_build_object(
+      'item_type','earning','item_code','BASE','item_label','Gaji pokok',
+      'amount',5000000,'source','manual'
+    ))
+  );
+  select count(*) into v_count from public.hr_payroll_items
+  where workspace_id=v_workspace and payroll_entry_id=v_entry
+    and item_type='earning' and item_code='BASE' and amount=5000000;
+  if v_count <> 1 then raise exception 'FAIL: reconciled payroll component was not stored.'; end if;
+
   -- Finance submits the prepared draft. Submission freezes the detail rows and snapshots totals.
   perform public.submit_workspace_payroll_period(v_workspace,v_period);
   select count(*) into v_count from public.hr_payroll_periods
@@ -125,6 +152,21 @@ begin
     and reviewed_by=v_finance_user and reviewed_entry_count=1
     and reviewed_gross_amount=5000000 and reviewed_deduction_amount=0 and reviewed_net_amount=5000000;
   if v_count <> 1 then raise exception 'FAIL: Finance submission did not create the expected review snapshot.'; end if;
+
+  begin
+    perform public.set_workspace_payroll_entry_items(
+      v_workspace,v_entry,
+      jsonb_build_array(jsonb_build_object(
+        'item_type','earning','item_code','BASE','item_label','Gaji pokok',
+        'amount',5000000,'source','manual'
+      ))
+    );
+    raise exception 'TEST_EXPECTED_DENIAL: submitted payroll components were modified.';
+  exception
+    when others then
+      if sqlerrm like 'TEST_EXPECTED_DENIAL:%' then raise; end if;
+      if sqlerrm not like '%Komponen hanya dapat diubah saat periode payroll masih Draft%' then raise; end if;
+  end;
 
   begin
     update public.hr_payroll_entries set gross_amount=1 where id=v_entry;
