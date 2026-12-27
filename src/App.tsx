@@ -572,7 +572,7 @@ export default function App() {
       await loadData()
       setNotice(action === 'submit' ? 'Payroll dikirim untuk ditinjau dan rincian dikunci.'
         : action === 'approve' ? 'Payroll berhasil disetujui.'
-        : action === 'paid' ? 'Status payroll berhasil ditandai dibayar.'
+        : action === 'paid' ? 'Payroll berhasil ditandai dibayar dan jurnal akuntansi dibuat.'
         : 'Periode payroll berhasil dibatalkan.')
     }
     setHrPayrollSaving(false)
