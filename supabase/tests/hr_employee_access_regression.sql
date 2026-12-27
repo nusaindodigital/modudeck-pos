@@ -19,12 +19,25 @@ begin
     raise exception 'FAIL: expected owner/admin-scoped SELECT/INSERT/UPDATE/DELETE policies; found %.',v_policy_count;
   end if;
 
-  if not exists (
+  -- Before migration 027, salary is on the employee master. After 027,
+  -- salary must be isolated in the dedicated compensation table.
+  if exists (
     select 1 from information_schema.columns
-    where table_schema='public' and table_name='hr_employees'
+    where table_schema='public' and table_name='hr_employees' and column_name='base_salary'
+  ) then
+    if not exists (
+      select 1 from information_schema.columns
+      where table_schema='public' and table_name='hr_employees'
+        and column_name='base_salary' and data_type='numeric'
+    ) then raise exception 'FAIL: legacy salary field must use numeric precision.'; end if;
+  elsif not exists (
+    select 1 from information_schema.columns
+    where table_schema='public' and table_name='hr_employee_compensation'
       and column_name='base_salary' and data_type='numeric'
-  ) then raise exception 'FAIL: salary must use numeric precision.'; end if;
+  ) then
+    raise exception 'FAIL: salary must be present in the isolated compensation table after migration 027.';
+  end if;
 
-  raise notice 'PASS: HR employee table has RLS and owner/admin policies for all CRUD operations.';
+  raise notice 'PASS: HR employee table has RLS and owner/admin/HRD-compatible policies; salary precision and migration isolation verified.';
 end
 $hr_policy_audit$;
