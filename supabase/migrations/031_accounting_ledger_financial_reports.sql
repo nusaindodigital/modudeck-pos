@@ -39,12 +39,12 @@ begin
     coa.name,
     coa.account_type,
     coa.normal_balance,
-    coalesce(sum(jl.debit) filter (where je.entry_date < p_date_from),0)::numeric,
-    coalesce(sum(jl.credit) filter (where je.entry_date < p_date_from),0)::numeric,
-    coalesce(sum(jl.debit) filter (where je.entry_date between p_date_from and p_date_to),0)::numeric,
-    coalesce(sum(jl.credit) filter (where je.entry_date between p_date_from and p_date_to),0)::numeric,
-    coalesce(sum(jl.debit),0)::numeric,
-    coalesce(sum(jl.credit),0)::numeric
+    coalesce(sum(jl.debit) filter (where je.id is not null and je.entry_date < p_date_from),0)::numeric,
+    coalesce(sum(jl.credit) filter (where je.id is not null and je.entry_date < p_date_from),0)::numeric,
+    coalesce(sum(jl.debit) filter (where je.id is not null and je.entry_date between p_date_from and p_date_to),0)::numeric,
+    coalesce(sum(jl.credit) filter (where je.id is not null and je.entry_date between p_date_from and p_date_to),0)::numeric,
+    coalesce(sum(jl.debit) filter (where je.id is not null),0)::numeric,
+    coalesce(sum(jl.credit) filter (where je.id is not null),0)::numeric
   from public.chart_of_accounts coa
   left join public.journal_lines jl
     on jl.account_id=coa.id and jl.workspace_id=coa.workspace_id
