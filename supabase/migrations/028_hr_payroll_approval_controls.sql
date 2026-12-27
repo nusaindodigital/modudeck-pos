@@ -133,9 +133,10 @@ begin
   if period_status is distinct from 'draft' then
     raise exception 'Rincian payroll hanya dapat diubah saat periode berstatus draft.';
   end if;
-  if tg_table_name = 'hr_payroll_entries' and tg_op <> 'DELETE'
-     and new.calculation_status <> 'manual_draft' then
-    raise exception 'Entri baru hanya boleh berstatus manual_draft; status proses mengikuti periode payroll.';
+  if tg_table_name = 'hr_payroll_entries' and tg_op <> 'DELETE' then
+    if new.calculation_status <> 'manual_draft' then
+      raise exception 'Entri baru hanya boleh berstatus manual_draft; status proses mengikuti periode payroll.';
+    end if;
   end if;
 
   if tg_op = 'DELETE' then return old; end if;
