@@ -27,321 +27,225 @@ jobs:
   void-journal-regression:
     name: Rollback-safe accounting regression
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
+    env:
+      # Disposable Supabase local database inside this GitHub-hosted runner.
+      # Never read the production Supabase URL or credentials in CI.
+      SUPABASE_TEST_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Start disposable local Supabase stack
+        run: supabase start -x studio,mailpit,edge-runtime,logflare,vector
 
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
           sudo apt-get install --yes postgresql-client
 
-      - name: Validate dedicated test database secret
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+      - name: Bootstrap the disposable database
         run: |
-          if [ -z "$SUPABASE_TEST_DB_URL" ]; then
-            echo "::error::Missing SUPABASE_TEST_DB_URL. Configure a dedicated Supabase staging/test database connection in Settings > Secrets and variables > Actions. Do not point this secret at production."
-            exit 1
-          fi
-
-          if [[ "$SUPABASE_TEST_DB_URL" != postgres://* && "$SUPABASE_TEST_DB_URL" != postgresql://* ]]; then
-            echo "::error::SUPABASE_TEST_DB_URL must be a PostgreSQL connection URL."
-            exit 1
-          fi
-
-          # Hard stop if the test connection accidentally targets the production POS project.
-          if [[ "$SUPABASE_TEST_DB_URL" == *"krvyziwtaipjpsvkbkyf"* ]]; then
-            echo "::error::Refusing to run database regression against the production MODUDECK POS Supabase project."
-            exit 1
-          fi
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/schema.sql
+          for migration in supabase/migrations/0{02..19}_*.sql; do
+            echo "Applying bootstrap migration: $migration"
+            psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file "$migration"
+          done
 
       - name: Apply additive shift access hardening migration to test database
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/020_shift_close_rpc_only.sql
 
       - name: Run rollback-safe sale and expense regression
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/automatic_void_journal_regression.sql
 
       - name: Run closed-shift correction regression
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/closed_shift_correction_regression.sql
 
       - name: Run read-only accounting integrity audit
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_integrity_audit.sql
 
       - name: Run non-member tenant isolation regression
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/rls_tenant_isolation_regression.sql
 
       - name: Run POS concurrency lock contract audit
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/pos_concurrency_contract_audit.sql
 
       - name: Apply operational role boundary migration to test database
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/021_operational_role_boundaries.sql
 
       - name: Apply restrictive operational role guards to test database
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/022_restrictive_operational_role_guards.sql
 
       - name: Apply accounting account mapping migration to test database
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/023_accounting_account_mappings.sql
 
       - name: Apply HR employee foundation migration to test database
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/024_hr_employee_foundation.sql
 
       - name: Apply HR attendance leave and overtime foundation migration to test database
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/025_hr_attendance_leave_overtime_foundation.sql
 
       - name: Run HR attendance leave and overtime access regression audit
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/hr_attendance_leave_overtime_access_regression.sql
 
       - name: Run HR employee access regression audit
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/hr_employee_access_regression.sql
 
       - name: Apply HR payroll foundation migration to test database
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/026_hr_payroll_foundation.sql
 
       - name: Apply HRD and Finance role separation migration to test database
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/027_hrd_finance_role_separation.sql
 
       - name: Verify HRD and Finance migration is idempotent
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/027_hrd_finance_role_separation.sql
 
       - name: Run HRD and Finance role separation regression audit
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/hrd_finance_role_separation_regression.sql
 
       - name: Apply HR payroll approval controls migration to test database
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/028_hr_payroll_approval_controls.sql
 
       - name: Verify HR payroll approval controls migration is idempotent
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/028_hr_payroll_approval_controls.sql
 
       - name: Run HR payroll approval lifecycle regression audit
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/hr_payroll_lifecycle_regression.sql
 
       - name: Apply HR payroll component migration to test database
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/029_hr_payroll_components.sql
 
       - name: Verify HR payroll component migration is idempotent
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/029_hr_payroll_components.sql
 
       - name: Apply payroll accounting mapping and posting migration to test database
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/030_payroll_accounting_posting.sql
 
       - name: Verify payroll accounting mapping and posting migration is idempotent
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/030_payroll_accounting_posting.sql
 
       - name: Apply accounting ledger and financial reports migration to test database
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/031_accounting_ledger_financial_reports.sql
 
       - name: Verify accounting ledger and financial reports migration is idempotent
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/031_accounting_ledger_financial_reports.sql
 
       - name: Apply bank reconciliation and accounting period controls migration
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/032_bank_reconciliation_period_close.sql
 
       - name: Verify bank reconciliation and accounting period controls migration is idempotent
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/032_bank_reconciliation_period_close.sql
 
       - name: Run bank reconciliation and accounting period controls regression
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_controls_regression.sql
 
       - name: Apply bank statement CSV import migration
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/033_bank_statement_csv_import.sql
 
       - name: Verify bank statement CSV import migration is idempotent
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/033_bank_statement_csv_import.sql
 
       - name: Run bank statement CSV import security regression
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_bank_csv_import_regression.sql
 
       - name: Apply bank reconciliation match candidate migration
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/034_bank_reconciliation_match_candidates.sql
 
       - name: Verify bank reconciliation candidate migration is idempotent
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/034_bank_reconciliation_match_candidates.sql
 
       - name: Audit bank reconciliation matching candidate security
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_bank_match_candidates_regression.sql
 
       - name: Apply bank reconciliation writer fence migration
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/035_bank_reconciliation_writer_fence.sql
 
       - name: Verify bank reconciliation writer fence migration is idempotent
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/035_bank_reconciliation_writer_fence.sql
 
       - name: Run bank reconciliation concurrency writer-fence regression
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_reconciliation_concurrency_regression.sql
 
       - name: Run accounting financial reports security regression
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_financial_reports_regression.sql
 
       - name: Run payroll accounting mapping and posting security audit
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_payroll_mapping_regression.sql
 
       - name: Run HR payroll component security regression audit
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/hr_payroll_components_regression.sql
 
       - name: Run authenticated HRD, Finance and payroll lifecycle runtime regression
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/hrd_finance_role_runtime_regression.sql
 
       - name: Run HR payroll access and integrity regression audit
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/hr_payroll_access_regression.sql
 
       - name: Run accounting mapping regression audit
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_mapping_regression.sql
 
       - name: Run operational role boundary regression
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/role_boundary_regression.sql
 
       - name: Run Warehouse product read-only RLS regression
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/warehouse_product_rls_regression.sql
 
       - name: Run cross-tenant workspace ID tampering regression
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/cross_tenant_workspace_id_tampering.sql
 
       - name: Run two-session concurrent checkout smoke test
-        env:
-          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           bash supabase/tests/pos_concurrency_smoke.sh
 
