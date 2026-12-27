@@ -1,0 +1,67 @@
+-- MODUDECK POS 025: tenant-scoped HR attendance, leave and overtime foundations.
+-- Owner/admin-only until dedicated HRD and approval roles are introduced.
+begin;
+create table if not exists public.hr_attendance (
+ id uuid primary key default gen_random_uuid(),
+ workspace_id uuid not null references public.workspaces(id) on delete cascade,
+ employee_id uuid not null references public.hr_employees(id) on delete cascade,
+ attendance_date date not null,
+ status text not null default 'present' check (status in ('present','late','absent','sick','permission','leave')),
+ check_in_at timestamptz, check_out_at timestamptz, note text, recorded_by uuid,
+ created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+ constraint hr_attendance_one_per_day unique (workspace_id,employee_id,attendance_date),
+ constraint hr_attendance_checkout_after_checkin check (check_out_at is null or check_in_at is null or check_out_at >= check_in_at)
+);
+create index if not exists hr_attendance_workspace_date_idx on public.hr_attendance(workspace_id,attendance_date desc);
+create index if not exists hr_attendance_employee_date_idx on public.hr_attendance(employee_id,attendance_date desc);
+create table if not exists public.hr_leave_requests (
+ id uuid primary key default gen_random_uuid(),
+ workspace_id uuid not null references public.workspaces(id) on delete cascade,
+ employee_id uuid not null references public.hr_employees(id) on delete cascade,
+ leave_type text not null check (leave_type in ('annual','sick','permission','unpaid','other')),
+ start_date date not null, end_date date not null, reason text not null,
+ status text not null default 'pending' check (status in ('pending','approved','rejected','cancelled')),
+ requested_by uuid, decided_by uuid, decided_at timestamptz, decision_note text,
+ created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+ constraint hr_leave_dates_valid check (end_date >= start_date),
+ constraint hr_leave_reason_nonempty check (length(trim(reason)) > 0)
+);
+create index if not exists hr_leave_workspace_status_idx on public.hr_leave_requests(workspace_id,status,start_date);
+create index if not exists hr_leave_employee_dates_idx on public.hr_leave_requests(employee_id,start_date,end_date);
+create table if not exists public.hr_overtime (
+ id uuid primary key default gen_random_uuid(),
+ workspace_id uuid not null references public.workspaces(id) on delete cascade,
+ employee_id uuid not null references public.hr_employees(id) on delete cascade,
+ overtime_date date not null, start_at timestamptz not null, end_at timestamptz not null,
+ minutes integer not null check (minutes > 0 and minutes <= 1440), reason text not null,
+ status text not null default 'pending' check (status in ('pending','approved','rejected','cancelled')),
+ requested_by uuid, decided_by uuid, decided_at timestamptz, decision_note text,
+ created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+ constraint hr_overtime_time_valid check (end_at > start_at),
+ constraint hr_overtime_reason_nonempty check (length(trim(reason)) > 0)
+);
+create index if not exists hr_overtime_workspace_status_idx on public.hr_overtime(workspace_id,status,overtime_date desc);
+create index if not exists hr_overtime_employee_date_idx on public.hr_overtime(employee_id,overtime_date desc);
+create or replace function public.set_hr_record_updated_at()
+returns trigger language plpgsql set search_path = '' as $$
+begin new.updated_at := now(); return new; end;
+$$;
+drop trigger if exists set_hr_attendance_updated_at on public.hr_attendance;
+create trigger set_hr_attendance_updated_at before update on public.hr_attendance for each row execute function public.set_hr_record_updated_at();
+drop trigger if exists set_hr_leave_updated_at on public.hr_leave_requests;
+create trigger set_hr_leave_updated_at before update on public.hr_leave_requests for each row execute function public.set_hr_record_updated_at();
+drop trigger if exists set_hr_overtime_updated_at on public.hr_overtime;
+create trigger set_hr_overtime_updated_at before update on public.hr_overtime for each row execute function public.set_hr_record_updated_at();
+alter table public.hr_attendance enable row level security;
+alter table public.hr_leave_requests enable row level security;
+alter table public.hr_overtime enable row level security;
+drop policy if exists "Workspace admins can manage HR attendance" on public.hr_attendance;
+create policy "Workspace admins can manage HR attendance" on public.hr_attendance for all to authenticated using (public.is_workspace_admin(workspace_id)) with check (public.is_workspace_admin(workspace_id));
+drop policy if exists "Workspace admins can manage HR leave" on public.hr_leave_requests;
+create policy "Workspace admins can manage HR leave" on public.hr_leave_requests for all to authenticated using (public.is_workspace_admin(workspace_id)) with check (public.is_workspace_admin(workspace_id));
+drop policy if exists "Workspace admins can manage HR overtime" on public.hr_overtime;
+create policy "Workspace admins can manage HR overtime" on public.hr_overtime for all to authenticated using (public.is_workspace_admin(workspace_id)) with check (public.is_workspace_admin(workspace_id));
+grant select,insert,update,delete on public.hr_attendance to authenticated;
+grant select,insert,update,delete on public.hr_leave_requests to authenticated;
+grant select,insert,update,delete on public.hr_overtime to authenticated;
+commit;
