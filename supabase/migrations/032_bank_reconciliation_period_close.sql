@@ -15,7 +15,7 @@ returns table (
   period_debit numeric, period_credit numeric, closing_debit numeric, closing_credit numeric
 )
 language plpgsql security definer set search_path = ''
-as $$
+as $$$
 begin
   if auth.uid() is null or not public.is_workspace_admin(p_workspace_id) then
     raise exception 'Hanya Owner atau Admin workspace yang dapat melihat laporan akuntansi.';
@@ -417,7 +417,7 @@ begin
   insert into public.accounting_bank_reconciliation_events(workspace_id,reconciliation_id,event_type,actor_id,details)
   values(p_workspace_id,r.id,'reopened',auth.uid(),jsonb_build_object('reason',trim(p_reason)));
 end;
-$;
+$$;
 
 create or replace function public.create_workspace_bank_reconciliation(
   p_workspace_id uuid,p_account_id uuid,p_period_start date,p_period_end date,
