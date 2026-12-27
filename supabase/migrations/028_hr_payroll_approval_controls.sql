@@ -50,9 +50,43 @@ create policy "Finance roles can read payroll audit"
 revoke all on public.hr_payroll_audit_log from public, anon, authenticated;
 grant select on public.hr_payroll_audit_log to authenticated;
 
+
+create or replace function public.guard_hr_payroll_period_insert()
+returns trigger
+language plpgsql
+set search_path = ''
+as $
+begin
+  if new.status <> 'draft' then
+    raise exception 'Periode payroll baru harus berstatus draft.';
+  end if;
+  new.created_by := auth.uid();
+  return new;
+end;
+$;
+drop trigger if exists hr_payroll_period_draft_insert_guard on public.hr_payroll_periods;
+create trigger hr_payroll_period_draft_insert_guard
+before insert on public.hr_payroll_periods
+for each row execute function public.guard_hr_payroll_period_insert();
+
+create or replace function public.reject_hr_payroll_audit_mutation()
+returns trigger
+language plpgsql
+set search_path = ''
+as $
+begin
+  raise exception 'Riwayat audit payroll bersifat append-only dan tidak dapat diubah atau dihapus.';
+end;
+$;
+drop trigger if exists hr_payroll_audit_append_only on public.hr_payroll_audit_log;
+create trigger hr_payroll_audit_append_only
+before update or delete on public.hr_payroll_audit_log
+for each row execute function public.reject_hr_payroll_audit_mutation();
+
 create or replace function public.guard_hr_payroll_detail_mutations()
 returns trigger
 language plpgsql
+security definer
 set search_path = ''
 as $$
 declare
