@@ -413,6 +413,130 @@ export default function App() {
     return ()=>{cancelled=true}
   },[workspace,page,selectedBankReconciliationId,bankReconciliations])
 
+  async function createBankReconciliation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !workspace || bankReconciliationSaving) return
+    const opening=Number(bankReconciliationForm.opening_balance), closing=Number(bankReconciliationForm.closing_balance)
+    if (!bankReconciliationForm.account_id || !Number.isFinite(opening) || !Number.isFinite(closing) || bankReconciliationForm.period_start>bankReconciliationForm.period_end) {
+      setNotice('Lengkapi akun bank, tanggal, dan saldo awal/akhir yang valid.'); return
+    }
+    setBankReconciliationSaving(true); setNotice('')
+    const {data,error}=await supabase.rpc('create_workspace_bank_reconciliation',{
+      p_workspace_id:workspace.id,p_account_id:bankReconciliationForm.account_id,
+      p_period_start:bankReconciliationForm.period_start,p_period_end:bankReconciliationForm.period_end,
+      p_statement_opening_balance:opening,p_statement_closing_balance:closing
+    })
+    if(error)setNotice(error.message)
+    else {
+      setSelectedBankReconciliationId(data as string)
+      setBankStatementForm({transaction_date:bankReconciliationForm.period_start,description:'',reference:'',debit:'0',credit:'0'})
+      setNotice('Rekonsiliasi bank dibuat. Masukkan mutasi rekening koran untuk mulai mencocokkan.')
+      await loadData()
+    }
+    setBankReconciliationSaving(false)
+  }
+
+  async function addBankStatementLine(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !workspace || !selectedBankReconciliationId || bankLineSaving) return
+    const debit=Number(bankStatementForm.debit||0), credit=Number(bankStatementForm.credit||0)
+    if (!bankStatementForm.description.trim() || !Number.isFinite(debit) || !Number.isFinite(credit) || debit<0 || credit<0 || ((debit>0)===(credit>0))) {
+      setNotice('Isi keterangan dan tepat satu nilai: debit atau kredit rekening koran.'); return
+    }
+    setBankLineSaving(true); setNotice('')
+    const {error}=await supabase.rpc('add_workspace_bank_statement_line',{
+      p_workspace_id:workspace.id,p_reconciliation_id:selectedBankReconciliationId,
+      p_transaction_date:bankStatementForm.transaction_date,p_description:bankStatementForm.description,
+      p_reference:bankStatementForm.reference||null,p_statement_debit:debit,p_statement_credit:credit
+    })
+    if(error)setNotice(error.message)
+    else {
+      setBankStatementForm(prev=>({...prev,description:'',reference:'',debit:'0',credit:'0'}))
+      setNotice('Mutasi rekening koran ditambahkan.')
+      await loadData()
+    }
+    setBankLineSaving(false)
+  }
+
+  async function matchBankStatementLine(line: BankStatementLine) {
+    if (!supabase || !workspace || !bankCandidateSelection[line.id]) { setNotice('Pilih jurnal buku besar yang sesuai terlebih dahulu.'); return }
+    setBankLineSaving(true)
+    const {error}=await supabase.rpc('match_workspace_bank_statement_line',{
+      p_workspace_id:workspace.id,p_statement_line_id:line.id,p_journal_line_id:bankCandidateSelection[line.id]
+    })
+    if(error)setNotice(error.message)
+    else { setNotice('Mutasi berhasil dicocokkan.'); await loadData() }
+    setBankLineSaving(false)
+  }
+
+  async function unmatchBankStatementLine(line: BankStatementLine) {
+    if (!supabase || !workspace) return
+    setBankLineSaving(true)
+    const {error}=await supabase.rpc('unmatch_workspace_bank_statement_line',{p_workspace_id:workspace.id,p_statement_line_id:line.id})
+    if(error)setNotice(error.message)
+    else { setNotice('Pencocokan mutasi dibatalkan.'); await loadData() }
+    setBankLineSaving(false)
+  }
+
+  async function finalizeBankReconciliation(reconciliation: BankReconciliation) {
+    if (!supabase || !workspace || !window.confirm('Selesaikan rekonsiliasi ini? Setelah final, mutasi bank yang cocok tidak dapat diubah kecuali rekonsiliasi dibuka kembali.')) return
+    setBankReconciliationSaving(true)
+    const {error}=await supabase.rpc('finalize_workspace_bank_reconciliation',{p_workspace_id:workspace.id,p_reconciliation_id:reconciliation.id})
+    if(error)setNotice(error.message)
+    else { setNotice('Rekonsiliasi bank berhasil diselesaikan dan dikunci.'); await loadData() }
+    setBankReconciliationSaving(false)
+  }
+
+  async function reopenBankReconciliation(reconciliation: BankReconciliation) {
+    if (!supabase || !workspace || bankReopenReason.trim().length<10) { setNotice('Alasan membuka kembali rekonsiliasi minimal 10 karakter.'); return }
+    setBankReconciliationSaving(true)
+    const {error}=await supabase.rpc('reopen_workspace_bank_reconciliation',{
+      p_workspace_id:workspace.id,p_reconciliation_id:reconciliation.id,p_reason:bankReopenReason.trim()
+    })
+    if(error)setNotice(error.message)
+    else { setBankReopenReason(''); setNotice('Rekonsiliasi dibuka kembali dengan jejak audit.'); await loadData() }
+    setBankReconciliationSaving(false)
+  }
+
+  async function createAccountingPeriod(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !workspace || periodSaving) return
+    if (accountingPeriodForm.period_start>accountingPeriodForm.period_end || !accountingPeriodForm.period_code.trim()) {
+      setNotice('Kode dan rentang periode akuntansi tidak valid.'); return
+    }
+    setPeriodSaving(true); setNotice('')
+    const {error}=await supabase.rpc('create_workspace_accounting_period',{
+      p_workspace_id:workspace.id,p_period_code:accountingPeriodForm.period_code,
+      p_period_start:accountingPeriodForm.period_start,p_period_end:accountingPeriodForm.period_end,
+      p_notes:accountingPeriodForm.notes||null
+    })
+    if(error)setNotice(error.message)
+    else { setNotice('Periode akuntansi berhasil dibuat.'); await loadData() }
+    setPeriodSaving(false)
+  }
+
+  async function closeAccountingPeriod(period: AccountingPeriod) {
+    if (!supabase || !workspace || !window.confirm('Tutup periode '+period.period_code+'? Pastikan rekonsiliasi bank, shift, dan jurnal telah selesai.')) return
+    setPeriodSaving(true)
+    const {error}=await supabase.rpc('close_workspace_accounting_period',{
+      p_workspace_id:workspace.id,p_period_id:period.id,p_reason:periodActionReason||null
+    })
+    if(error)setNotice(error.message)
+    else { setPeriodActionReason(''); setNotice('Periode '+period.period_code+' berhasil ditutup dan dikunci.'); await loadData() }
+    setPeriodSaving(false)
+  }
+
+  async function reopenAccountingPeriod(period: AccountingPeriod) {
+    if (!supabase || !workspace || periodActionReason.trim().length<10) { setNotice('Alasan membuka kembali periode minimal 10 karakter.'); return }
+    setPeriodSaving(true)
+    const {error}=await supabase.rpc('reopen_workspace_accounting_period',{
+      p_workspace_id:workspace.id,p_period_id:period.id,p_reason:periodActionReason.trim()
+    })
+    if(error)setNotice(error.message)
+    else { setPeriodActionReason(''); setNotice('Periode '+period.period_code+' dibuka kembali dengan jejak audit.'); await loadData() }
+    setPeriodSaving(false)
+  }
+
   async function openShift() {
     if (!supabase || !workspace || activeShift) return
     const amount = Number(openingCash || 0)
