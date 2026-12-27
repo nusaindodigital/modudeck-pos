@@ -269,6 +269,24 @@ begin
   if unmapped_count>0 then
     raise exception 'Ada % komponen payroll yang belum dipetakan ke akun. Lengkapi pemetaan setiap kode komponen terlebih dahulu.',unmapped_count;
   end if;
+  if exists (
+    select 1
+    from public.hr_payroll_items i
+    join public.hr_payroll_entries e
+      on e.workspace_id=i.workspace_id and e.id=i.payroll_entry_id
+    join public.accounting_payroll_mappings m
+      on m.workspace_id=i.workspace_id and m.item_type=i.item_type and m.item_code=upper(trim(i.item_code))
+    join public.chart_of_accounts coa
+      on coa.id=m.account_id and coa.workspace_id=m.workspace_id
+    where e.workspace_id=target_workspace and e.payroll_period_id=target_period
+      and (
+        not coa.is_active
+        or (i.item_type='earning' and coa.account_type<>'expense')
+        or (i.item_type='deduction' and coa.account_type not in ('asset','liability'))
+      )
+  ) then
+    raise exception 'Ada pemetaan payroll yang tidak aktif atau jenis akunnya tidak sesuai. Periksa konfigurasi akun.';
+  end if;
 
   entry_number := 'JU-PAY-' ||
     to_char((now() at time zone 'Asia/Jakarta')::date,'YYMMDD') || '-' ||
