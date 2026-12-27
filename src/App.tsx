@@ -24,6 +24,10 @@ type Account = { id: string; code: string; name: string; account_type: 'asset'|'
 type JournalEntry = { id: string; entry_no: string; entry_date: string; description: string; source_type: string|null; status: 'draft'|'posted'|'reversed'; created_at: string }
 type AccountingBalance = { account_id:string; account_code:string; account_name:string; account_type:Account['account_type']; normal_balance:Account['normal_balance']; opening_debit:number; opening_credit:number; period_debit:number; period_credit:number; closing_debit:number; closing_credit:number }
 type GeneralLedgerLine = { entry_date:string; entry_no:string; journal_description:string; source_type:string|null; line_description:string|null; debit:number; credit:number; running_balance:number }
+type AccountingPeriod = { id:string; period_code:string; period_start:string; period_end:string; status:'open'|'closed'; notes:string|null; created_at:string; closed_at:string|null }
+type BankReconciliation = { id:string; account_id:string; period_start:string; period_end:string; statement_opening_balance:number; statement_closing_balance:number; status:'draft'|'reconciled'; created_at:string; reconciled_at:string|null }
+type BankStatementLine = { id:string; transaction_date:string; description:string; reference:string|null; statement_debit:number; statement_credit:number; matched_journal_line_id:string|null }
+type BankReconciliationCandidate = { journal_line_id:string; entry_date:string; entry_no:string; description:string; debit:number; credit:number; is_matched:boolean }
 type PayrollAccountingSetting = { workspace_id:string; payroll_payable_account_id:string }
 type PayrollAccountingMapping = { id:string; item_type:'earning'|'deduction'; item_code:string; account_id:string }
 type HrEmployee = { id: string; employee_code: string; full_name: string; email: string|null; phone: string|null; department: string|null; position: string|null; employment_status: 'active'|'inactive'|'resigned'; hire_date: string|null; notes: string|null }
@@ -114,6 +118,20 @@ export default function App() {
   const [selectedLedgerAccountId, setSelectedLedgerAccountId] = useState('')
   const [generalLedgerLines, setGeneralLedgerLines] = useState<GeneralLedgerLine[]>([])
   const [generalLedgerLoading, setGeneralLedgerLoading] = useState(false)
+  const [accountingPeriods, setAccountingPeriods] = useState<AccountingPeriod[]>([])
+  const [accountingPeriodForm, setAccountingPeriodForm] = useState({period_code:monthStartValue().slice(0,7),period_start:monthStartValue(),period_end:localDateValue(new Date()),notes:''})
+  const [periodActionReason, setPeriodActionReason] = useState('')
+  const [periodSaving, setPeriodSaving] = useState(false)
+  const [bankReconciliations, setBankReconciliations] = useState<BankReconciliation[]>([])
+  const [selectedBankReconciliationId, setSelectedBankReconciliationId] = useState('')
+  const [bankStatementLines, setBankStatementLines] = useState<BankStatementLine[]>([])
+  const [bankReconciliationCandidates, setBankReconciliationCandidates] = useState<BankReconciliationCandidate[]>([])
+  const [bankCandidateSelection, setBankCandidateSelection] = useState<Record<string,string>>({})
+  const [bankReconciliationForm, setBankReconciliationForm] = useState({account_id:'',period_start:monthStartValue(),period_end:localDateValue(new Date()),opening_balance:'0',closing_balance:'0'})
+  const [bankStatementForm, setBankStatementForm] = useState({transaction_date:localDateValue(new Date()),description:'',reference:'',debit:'0',credit:'0'})
+  const [bankReconciliationSaving, setBankReconciliationSaving] = useState(false)
+  const [bankLineSaving, setBankLineSaving] = useState(false)
+  const [bankReopenReason, setBankReopenReason] = useState('')
   const [payrollAccountingSetting, setPayrollAccountingSetting] = useState<PayrollAccountingSetting|null>(null)
   const [payrollAccountingMappings, setPayrollAccountingMappings] = useState<PayrollAccountingMapping[]>([])
   const [payrollAccountingForm, setPayrollAccountingForm] = useState({item_type:'earning' as 'earning'|'deduction',item_code:'',account_id:''})
@@ -245,7 +263,7 @@ export default function App() {
     const endExclusive = new Date(reportEnd + 'T00:00:00')
     endExclusive.setDate(endExclusive.getDate() + 1)
     let salesQuery = supabase.from('sales').select('id,invoice_no,subtotal,discount,total,payment_method,paid_amount,change_amount,created_at,status,void_reason').eq('workspace_id', workspace.id).gte('created_at', new Date(reportStart + 'T00:00:00').toISOString()).lt('created_at', endExclusive.toISOString()).order('created_at', { ascending: false }).limit(5000)
-    const [p, m, s, active, shiftRows, expenseRows, auditRows, accountsResult, journalResult] = await Promise.all([
+    const [p, m, s, active, shiftRows, expenseRows, auditRows, accountsResult, journalResult, periodsResult, bankReconciliationsResult] = await Promise.all([
       supabase.from('products').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }),
       supabase.from('memberships').select('id,role,user_id,created_at').eq('workspace_id', workspace.id).order('created_at'),
       salesQuery,
@@ -254,7 +272,9 @@ export default function App() {
       supabase.from('expenses').select('id,category,description,amount,payment_method,expense_date,created_at,shift_id,status,void_reason').eq('workspace_id', workspace.id).gte('expense_date',reportStart).lte('expense_date',reportEnd).order('expense_date',{ascending:false}).limit(5000),
       supabase.from('activity_audit_log').select('id,table_name,record_id,action,actor_id,actor_name_snapshot,occurred_at,old_data,new_data').eq('workspace_id',workspace.id).order('occurred_at',{ascending:false}).limit(300),
       supabase.from('chart_of_accounts').select('id,code,name,account_type,normal_balance,is_system,is_active').eq('workspace_id',workspace.id).order('code'),
-      supabase.from('journal_entries').select('id,entry_no,entry_date,description,source_type,status,created_at').eq('workspace_id',workspace.id).order('entry_date',{ascending:false}).limit(100)
+      supabase.from('journal_entries').select('id,entry_no,entry_date,description,source_type,status,created_at').eq('workspace_id',workspace.id).order('entry_date',{ascending:false}).limit(100),
+      supabase.from('accounting_periods').select('id,period_code,period_start,period_end,status,notes,created_at,closed_at').eq('workspace_id',workspace.id).order('period_start',{ascending:false}).limit(100),
+      supabase.from('accounting_bank_reconciliations').select('id,account_id,period_start,period_end,statement_opening_balance,statement_closing_balance,status,created_at,reconciled_at').eq('workspace_id',workspace.id).order('period_end',{ascending:false}).limit(100)
     ])
     if (p.error) setNotice(p.error.message)
     else setProducts((p.data || []) as Product[])
@@ -262,6 +282,13 @@ export default function App() {
     else if (accountsResult.error.code !== '42P01' && accountsResult.error.code !== '42501') setNotice(accountsResult.error.message)
     if (!journalResult.error) setJournalEntries((journalResult.data || []) as JournalEntry[])
     else if (journalResult.error.code !== '42P01' && journalResult.error.code !== '42501') setNotice(journalResult.error.message)
+    if (!periodsResult.error) setAccountingPeriods((periodsResult.data||[]) as AccountingPeriod[])
+    else if (!['42P01','42501'].includes(periodsResult.error.code||'')) setNotice(periodsResult.error.message)
+    if (!bankReconciliationsResult.error) {
+      const rows=(bankReconciliationsResult.data||[]) as BankReconciliation[]
+      setBankReconciliations(rows)
+      setSelectedBankReconciliationId(current=>current&&rows.some(row=>row.id===current)?current:(rows.find(row=>row.status==='draft')?.id||rows[0]?.id||''))
+    } else if (!['42P01','42501'].includes(bankReconciliationsResult.error.code||'')) setNotice(bankReconciliationsResult.error.message)
     const accountingReportResult = await supabase.rpc('get_workspace_accounting_balances', { p_workspace_id:workspace.id, p_date_from:reportStart, p_date_to:reportEnd })
     if (!accountingReportResult.error) {
       const balances = (accountingReportResult.data || []) as AccountingBalance[]
@@ -368,6 +395,147 @@ export default function App() {
       })
     return () => { cancelled = true }
   }, [workspace,page,selectedLedgerAccountId,reportStart,reportEnd])
+  useEffect(() => {
+    if (!supabase || !workspace || page !== 'accounting' || !selectedBankReconciliationId) {
+      setBankStatementLines([]); setBankReconciliationCandidates([]); return
+    }
+    let cancelled=false
+    void Promise.all([
+      supabase.from('accounting_bank_statement_lines').select('id,transaction_date,description,reference,statement_debit,statement_credit,matched_journal_line_id').eq('workspace_id',workspace.id).eq('reconciliation_id',selectedBankReconciliationId).order('transaction_date'),
+      supabase.rpc('get_workspace_bank_reconciliation_candidates',{p_workspace_id:workspace.id,p_reconciliation_id:selectedBankReconciliationId})
+    ]).then(([lines,candidates])=>{
+      if(cancelled)return
+      if(lines.error)setNotice('Mutasi rekening koran gagal dimuat: '+lines.error.message)
+      else setBankStatementLines((lines.data||[]) as BankStatementLine[])
+      if(candidates.error)setNotice('Kandidat buku besar gagal dimuat: '+candidates.error.message)
+      else setBankReconciliationCandidates((candidates.data||[]) as BankReconciliationCandidate[])
+    })
+    return ()=>{cancelled=true}
+  },[workspace,page,selectedBankReconciliationId,bankReconciliations])
+
+  async function createBankReconciliation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !workspace || bankReconciliationSaving) return
+    const opening=Number(bankReconciliationForm.opening_balance), closing=Number(bankReconciliationForm.closing_balance)
+    if (!bankReconciliationForm.account_id || !Number.isFinite(opening) || !Number.isFinite(closing) || bankReconciliationForm.period_start>bankReconciliationForm.period_end) {
+      setNotice('Lengkapi akun bank, tanggal, dan saldo awal/akhir yang valid.'); return
+    }
+    setBankReconciliationSaving(true); setNotice('')
+    const {data,error}=await supabase.rpc('create_workspace_bank_reconciliation',{
+      p_workspace_id:workspace.id,p_account_id:bankReconciliationForm.account_id,
+      p_period_start:bankReconciliationForm.period_start,p_period_end:bankReconciliationForm.period_end,
+      p_statement_opening_balance:opening,p_statement_closing_balance:closing
+    })
+    if(error)setNotice(error.message)
+    else {
+      setSelectedBankReconciliationId(data as string)
+      setBankStatementForm({transaction_date:bankReconciliationForm.period_start,description:'',reference:'',debit:'0',credit:'0'})
+      setNotice('Rekonsiliasi bank dibuat. Masukkan mutasi rekening koran untuk mulai mencocokkan.')
+      await loadData()
+    }
+    setBankReconciliationSaving(false)
+  }
+
+  async function addBankStatementLine(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !workspace || !selectedBankReconciliationId || bankLineSaving) return
+    const debit=Number(bankStatementForm.debit||0), credit=Number(bankStatementForm.credit||0)
+    if (!bankStatementForm.description.trim() || !Number.isFinite(debit) || !Number.isFinite(credit) || debit<0 || credit<0 || ((debit>0)===(credit>0))) {
+      setNotice('Isi keterangan dan tepat satu nilai: debit atau kredit rekening koran.'); return
+    }
+    setBankLineSaving(true); setNotice('')
+    const {error}=await supabase.rpc('add_workspace_bank_statement_line',{
+      p_workspace_id:workspace.id,p_reconciliation_id:selectedBankReconciliationId,
+      p_transaction_date:bankStatementForm.transaction_date,p_description:bankStatementForm.description,
+      p_reference:bankStatementForm.reference||null,p_statement_debit:debit,p_statement_credit:credit
+    })
+    if(error)setNotice(error.message)
+    else {
+      setBankStatementForm(prev=>({...prev,description:'',reference:'',debit:'0',credit:'0'}))
+      setNotice('Mutasi rekening koran ditambahkan.')
+      await loadData()
+    }
+    setBankLineSaving(false)
+  }
+
+  async function matchBankStatementLine(line: BankStatementLine) {
+    if (!supabase || !workspace || !bankCandidateSelection[line.id]) { setNotice('Pilih jurnal buku besar yang sesuai terlebih dahulu.'); return }
+    setBankLineSaving(true)
+    const {error}=await supabase.rpc('match_workspace_bank_statement_line',{
+      p_workspace_id:workspace.id,p_statement_line_id:line.id,p_journal_line_id:bankCandidateSelection[line.id]
+    })
+    if(error)setNotice(error.message)
+    else { setNotice('Mutasi berhasil dicocokkan.'); await loadData() }
+    setBankLineSaving(false)
+  }
+
+  async function unmatchBankStatementLine(line: BankStatementLine) {
+    if (!supabase || !workspace) return
+    setBankLineSaving(true)
+    const {error}=await supabase.rpc('unmatch_workspace_bank_statement_line',{p_workspace_id:workspace.id,p_statement_line_id:line.id})
+    if(error)setNotice(error.message)
+    else { setNotice('Pencocokan mutasi dibatalkan.'); await loadData() }
+    setBankLineSaving(false)
+  }
+
+  async function finalizeBankReconciliation(reconciliation: BankReconciliation) {
+    if (!supabase || !workspace || !window.confirm('Selesaikan rekonsiliasi ini? Setelah final, mutasi bank yang cocok tidak dapat diubah kecuali rekonsiliasi dibuka kembali.')) return
+    setBankReconciliationSaving(true)
+    const {error}=await supabase.rpc('finalize_workspace_bank_reconciliation',{p_workspace_id:workspace.id,p_reconciliation_id:reconciliation.id})
+    if(error)setNotice(error.message)
+    else { setNotice('Rekonsiliasi bank berhasil diselesaikan dan dikunci.'); await loadData() }
+    setBankReconciliationSaving(false)
+  }
+
+  async function reopenBankReconciliation(reconciliation: BankReconciliation) {
+    if (!supabase || !workspace || bankReopenReason.trim().length<10) { setNotice('Alasan membuka kembali rekonsiliasi minimal 10 karakter.'); return }
+    setBankReconciliationSaving(true)
+    const {error}=await supabase.rpc('reopen_workspace_bank_reconciliation',{
+      p_workspace_id:workspace.id,p_reconciliation_id:reconciliation.id,p_reason:bankReopenReason.trim()
+    })
+    if(error)setNotice(error.message)
+    else { setBankReopenReason(''); setNotice('Rekonsiliasi dibuka kembali dengan jejak audit.'); await loadData() }
+    setBankReconciliationSaving(false)
+  }
+
+  async function createAccountingPeriod(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !workspace || periodSaving) return
+    if (accountingPeriodForm.period_start>accountingPeriodForm.period_end || !accountingPeriodForm.period_code.trim()) {
+      setNotice('Kode dan rentang periode akuntansi tidak valid.'); return
+    }
+    setPeriodSaving(true); setNotice('')
+    const {error}=await supabase.rpc('create_workspace_accounting_period',{
+      p_workspace_id:workspace.id,p_period_code:accountingPeriodForm.period_code,
+      p_period_start:accountingPeriodForm.period_start,p_period_end:accountingPeriodForm.period_end,
+      p_notes:accountingPeriodForm.notes||null
+    })
+    if(error)setNotice(error.message)
+    else { setNotice('Periode akuntansi berhasil dibuat.'); await loadData() }
+    setPeriodSaving(false)
+  }
+
+  async function closeAccountingPeriod(period: AccountingPeriod) {
+    if (!supabase || !workspace || !window.confirm('Tutup periode '+period.period_code+'? Pastikan rekonsiliasi bank, shift, dan jurnal telah selesai.')) return
+    setPeriodSaving(true)
+    const {error}=await supabase.rpc('close_workspace_accounting_period',{
+      p_workspace_id:workspace.id,p_period_id:period.id,p_reason:periodActionReason||null
+    })
+    if(error)setNotice(error.message)
+    else { setPeriodActionReason(''); setNotice('Periode '+period.period_code+' berhasil ditutup dan dikunci.'); await loadData() }
+    setPeriodSaving(false)
+  }
+
+  async function reopenAccountingPeriod(period: AccountingPeriod) {
+    if (!supabase || !workspace || periodActionReason.trim().length<10) { setNotice('Alasan membuka kembali periode minimal 10 karakter.'); return }
+    setPeriodSaving(true)
+    const {error}=await supabase.rpc('reopen_workspace_accounting_period',{
+      p_workspace_id:workspace.id,p_period_id:period.id,p_reason:periodActionReason.trim()
+    })
+    if(error)setNotice(error.message)
+    else { setPeriodActionReason(''); setNotice('Periode '+period.period_code+' dibuka kembali dengan jejak audit.'); await loadData() }
+    setPeriodSaving(false)
+  }
 
   async function openShift() {
     if (!supabase || !workspace || activeShift) return
@@ -740,6 +908,7 @@ export default function App() {
 
   const currentRole = (workspace && workspaceRoles[workspace.id]) || members.find(member => member.user_id === session?.user.id)?.role || 'member'
   const draftPayrollPeriods = hrPayrollPeriods.filter(period => period.status === 'draft')
+  const selectedBankReconciliation = bankReconciliations.find(item=>item.id===selectedBankReconciliationId) || null
   const canManageMembers = currentRole === 'owner' || currentRole === 'admin'
   const canManageProducts = currentRole === 'owner' || currentRole === 'admin'
   const visibleNav = nav.filter(item => canAccessPage(currentRole, item.id))
@@ -1138,7 +1307,32 @@ export default function App() {
       <section className="panel products-panel"><div className="panel-head"><div><h2>Neraca saldo</h2><p>Saldo debit dan kredit kumulatif sampai {new Date(reportEnd+'T00:00:00').toLocaleDateString('id-ID')}.</p></div></div><div className="table-wrap"><table><thead><tr><th>KODE</th><th>NAMA AKUN</th><th>DEBIT</th><th>KREDIT</th></tr></thead><tbody>{accountingBalances.map(row=>{const net=Number(row.closing_debit)-Number(row.closing_credit);return <tr key={row.account_id}><td><b>{row.account_code}</b></td><td>{row.account_name}</td><td>{net>0?money(net):'—'}</td><td>{net<0?money(-net):'—'}</td></tr>})}<tr><th colSpan={2}>TOTAL</th><th>{money(accountingBalances.reduce((sum,row)=>sum+Math.max(0,Number(row.closing_debit)-Number(row.closing_credit)),0))}</th><th>{money(accountingBalances.reduce((sum,row)=>sum+Math.max(0,Number(row.closing_credit)-Number(row.closing_debit)),0))}</th></tr></tbody></table></div></section>
       <section className="panel products-panel"><div className="panel-head"><div><h2>Laporan laba rugi</h2><p>Periode {new Date(reportStart+'T00:00:00').toLocaleDateString('id-ID')} sampai {new Date(reportEnd+'T00:00:00').toLocaleDateString('id-ID')}.</p></div></div>{(()=>{const revenue=accountingBalances.filter(row=>row.account_type==='revenue').reduce((sum,row)=>sum+(row.normal_balance==='credit'?Number(row.period_credit)-Number(row.period_debit):Number(row.period_debit)-Number(row.period_credit)),0);const expense=accountingBalances.filter(row=>row.account_type==='expense').reduce((sum,row)=>sum+(row.normal_balance==='debit'?Number(row.period_debit)-Number(row.period_credit):Number(row.period_credit)-Number(row.period_debit)),0);return <div className="stats-grid"><article className="stat-card"><span>Pendapatan bersih</span><strong>{money(revenue)}</strong></article><article className="stat-card"><span>Total beban</span><strong>{money(expense)}</strong></article><article className="stat-card"><span>Laba / (rugi) periode</span><strong>{money(revenue-expense)}</strong></article></div>})()}<div className="table-wrap"><table><thead><tr><th>AKUN</th><th>PENDAPATAN</th><th>BEBAN</th></tr></thead><tbody>{accountingBalances.filter(row=>row.account_type==='revenue'||row.account_type==='expense').map(row=>{const value=row.account_type==='revenue'?(row.normal_balance==='credit'?Number(row.period_credit)-Number(row.period_debit):Number(row.period_debit)-Number(row.period_credit)):(row.normal_balance==='debit'?Number(row.period_debit)-Number(row.period_credit):Number(row.period_credit)-Number(row.period_debit));return <tr key={row.account_id}><td><b>{row.account_code}</b> — {row.account_name}</td><td>{row.account_type==='revenue'?money(value):'—'}</td><td>{row.account_type==='expense'?money(value):'—'}</td></tr>})}</tbody></table></div></section>
       <section className="panel products-panel"><div className="panel-head"><div><h2>Neraca</h2><p>Posisi saldo sampai {new Date(reportEnd+'T00:00:00').toLocaleDateString('id-ID')}. Laba berjalan ditampilkan terpisah karena belum dilakukan jurnal penutupan periode.</p></div></div>{(()=>{const signed=(row:AccountingBalance)=>row.normal_balance==='debit'?Number(row.closing_debit)-Number(row.closing_credit):Number(row.closing_credit)-Number(row.closing_debit);const assets=accountingBalances.filter(row=>row.account_type==='asset').reduce((sum,row)=>sum+signed(row),0);const liabilities=accountingBalances.filter(row=>row.account_type==='liability').reduce((sum,row)=>sum+signed(row),0);const equity=accountingBalances.filter(row=>row.account_type==='equity').reduce((sum,row)=>sum+signed(row),0);const revenue=accountingBalances.filter(row=>row.account_type==='revenue').reduce((sum,row)=>sum+signed(row),0);const expense=accountingBalances.filter(row=>row.account_type==='expense').reduce((sum,row)=>sum+signed(row),0);return <div className="stats-grid"><article className="stat-card"><span>Total aset</span><strong>{money(assets)}</strong></article><article className="stat-card"><span>Total liabilitas</span><strong>{money(liabilities)}</strong></article><article className="stat-card"><span>Ekuitas tercatat</span><strong>{money(equity)}</strong></article><article className="stat-card"><span>Laba berjalan kumulatif</span><strong>{money(revenue-expense)}</strong></article><article className="stat-card"><span>Liabilitas + ekuitas + laba berjalan</span><strong>{money(liabilities+equity+revenue-expense)}</strong></article></div>})()}</section>
-      <section className="panel products-panel"><div className="panel-head"><div><h2>Buku besar per akun</h2><p>Mutasi debit/kredit dan saldo berjalan untuk periode yang dipilih.</p></div></div><label>Pilih akun<select value={selectedLedgerAccountId} onChange={e=>setSelectedLedgerAccountId(e.target.value)}><option value="">Pilih akun</option>{accounts.map(account=><option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label>{generalLedgerLoading?<div className="empty-state">Memuat buku besar...</div>:generalLedgerLines.length===0?<div className="empty-state"><ReceiptText size={26}/><b>Belum ada mutasi pada periode ini</b><span>Saldo awal tetap tercermin pada neraca saldo.</span></div>:<div className="table-wrap"><table><thead><tr><th>TANGGAL</th><th>NO. JURNAL</th><th>KETERANGAN</th><th>DEBIT</th><th>KREDIT</th><th>SALDO BERJALAN</th></tr></thead><tbody>{generalLedgerLines.map((line,index)=><tr key={line.entry_no+'-'+index}><td>{new Date(line.entry_date+'T00:00:00').toLocaleDateString('id-ID')}</td><td><b>{line.entry_no}</b></td><td>{line.line_description||line.journal_description}</td><td>{Number(line.debit)>0?money(Number(line.debit)):'—'}</td><td>{Number(line.credit)>0?money(Number(line.credit)):'—'}</td><td>{money(Number(line.running_balance))}</td></tr>)}</tbody></table></div>}</section><section className="panel products-panel"><div className="panel-head"><div><h2>Daftar akun (Chart of Accounts)</h2><p>Struktur akun standar sebagai dasar laporan keuangan.</p></div><button className="text-btn" onClick={()=>void loadData()}><Activity size={14}/> Segarkan</button></div>{accounts.length===0?<div className="empty-state"><BookOpen size={28}/><b>Daftar akun belum tersedia</b><span>Pastikan migration 018 sudah berhasil dijalankan di Supabase.</span></div>:<div className="table-wrap"><table><thead><tr><th>KODE</th><th>NAMA AKUN</th><th>KELOMPOK</th><th>SALDO NORMAL</th><th>STATUS</th></tr></thead><tbody>{accounts.map(account=><tr key={account.id}><td><b>{account.code}</b></td><td>{account.name}{account.is_system&&<small style={{display:'block',color:'#779080'}}>Akun sistem</small>}</td><td><span className="role-pill">{({asset:'Aset',liability:'Liabilitas',equity:'Ekuitas',revenue:'Pendapatan',expense:'Beban'} as Record<string,string>)[account.account_type]}</span></td><td>{account.normal_balance==='debit'?'Debit':'Kredit'}</td><td><span className="status-chip">{account.is_active?'Aktif':'Nonaktif'}</span></td></tr>)}</tbody></table></div>}</section><section className="panel products-panel"><div className="panel-head"><div><h2>Pemetaan akun payroll</h2><p>Atur akun buku besar untuk setiap kode komponen. Penghasilan masuk ke akun beban; potongan diarahkan ke aset/piutang atau kewajiban. Komponen yang belum dipetakan akan memblokir pembayaran payroll.</p></div><span className="role-pill">{payrollAccountingMappings.length} PEMETAAN</span></div>
+      <section className="panel products-panel"><div className="panel-head"><div><h2>Buku besar per akun</h2><p>Mutasi debit/kredit dan saldo berjalan untuk periode yang dipilih.</p></div></div><label>Pilih akun<select value={selectedLedgerAccountId} onChange={e=>setSelectedLedgerAccountId(e.target.value)}><option value="">Pilih akun</option>{accounts.map(account=><option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label>{generalLedgerLoading?<div className="empty-state">Memuat buku besar...</div>:generalLedgerLines.length===0?<div className="empty-state"><ReceiptText size={26}/><b>Belum ada mutasi pada periode ini</b><span>Saldo awal tetap tercermin pada neraca saldo.</span></div>:<div className="table-wrap"><table><thead><tr><th>TANGGAL</th><th>NO. JURNAL</th><th>KETERANGAN</th><th>DEBIT</th><th>KREDIT</th><th>SALDO BERJALAN</th></tr></thead><tbody>{generalLedgerLines.map((line,index)=><tr key={line.entry_no+'-'+index}><td>{new Date(line.entry_date+'T00:00:00').toLocaleDateString('id-ID')}</td><td><b>{line.entry_no}</b></td><td>{line.line_description||line.journal_description}</td><td>{Number(line.debit)>0?money(Number(line.debit)):'—'}</td><td>{Number(line.credit)>0?money(Number(line.credit)):'—'}</td><td>{money(Number(line.running_balance))}</td></tr>)}</tbody></table></div>}</section>
+      <section className="panel products-panel">
+        <div className="panel-head"><div><h2>Rekonsiliasi bank</h2><p>Cocokkan setiap mutasi rekening koran dengan jurnal pada akun bank. Nilai kredit rekening koran adalah uang masuk dan dipasangkan dengan debit buku besar.</p></div><span className="role-pill">{bankReconciliations.length} REKONSILIASI</span></div>
+        <form className="expense-form" onSubmit={createBankReconciliation}>
+          <label>Akun bank<select required value={bankReconciliationForm.account_id} onChange={e=>setBankReconciliationForm({...bankReconciliationForm,account_id:e.target.value})}><option value="">Pilih akun bank</option>{accounts.filter(account=>account.is_active&&account.account_type==='asset'&&account.normal_balance==='debit').map(account=><option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label>
+          <label>Dari tanggal<input required type="date" value={bankReconciliationForm.period_start} max={bankReconciliationForm.period_end} onChange={e=>setBankReconciliationForm({...bankReconciliationForm,period_start:e.target.value})}/></label>
+          <label>Sampai tanggal<input required type="date" value={bankReconciliationForm.period_end} min={bankReconciliationForm.period_start} onChange={e=>setBankReconciliationForm({...bankReconciliationForm,period_end:e.target.value})}/></label>
+          <label>Saldo awal rekening koran (Rp)<input required type="number" step="0.01" value={bankReconciliationForm.opening_balance} onChange={e=>setBankReconciliationForm({...bankReconciliationForm,opening_balance:e.target.value})}/></label>
+          <label>Saldo akhir rekening koran (Rp)<input required type="number" step="0.01" value={bankReconciliationForm.closing_balance} onChange={e=>setBankReconciliationForm({...bankReconciliationForm,closing_balance:e.target.value})}/></label>
+          <button className="primary-btn" disabled={bankReconciliationSaving}>{bankReconciliationSaving?'Membuat...':'Buat rekonsiliasi'}</button>
+        </form>
+        {bankReconciliations.length>0&&<label style={{display:'block',marginTop:18}}>Pilih rekonsiliasi<select value={selectedBankReconciliationId} onChange={e=>setSelectedBankReconciliationId(e.target.value)}>{bankReconciliations.map(item=>{const account=accounts.find(a=>a.id===item.account_id);return <option key={item.id} value={item.id}>{account?.code||'Akun'} · {item.period_start} — {item.period_end} · {item.status==='reconciled'?'Final':'Draft'}</option>})}</select></label>}
+        {!selectedBankReconciliation?<div className="empty-state"><Wallet size={26}/><b>Belum ada rekonsiliasi bank</b><span>Buat rekonsiliasi untuk mulai memasukkan mutasi rekening koran.</span></div>:<><div className="stats-grid" style={{marginTop:16}}><article className="stat-card"><span>Saldo awal</span><strong>{money(Number(selectedBankReconciliation.statement_opening_balance))}</strong></article><article className="stat-card"><span>Saldo akhir rekening koran</span><strong>{money(Number(selectedBankReconciliation.statement_closing_balance))}</strong></article><article className="stat-card"><span>Mutasi dicocokkan</span><strong>{bankStatementLines.filter(line=>line.matched_journal_line_id).length}/{bankStatementLines.length}</strong><small>{selectedBankReconciliation.status==='reconciled'?'Rekonsiliasi final':'Belum final'}</small></article></div>
+          {selectedBankReconciliation.status==='draft'&&<form className="expense-form" onSubmit={addBankStatementLine}><label>Tanggal mutasi<input required type="date" min={selectedBankReconciliation.period_start} max={selectedBankReconciliation.period_end} value={bankStatementForm.transaction_date} onChange={e=>setBankStatementForm({...bankStatementForm,transaction_date:e.target.value})}/></label><label>Keterangan<input required maxLength={240} value={bankStatementForm.description} onChange={e=>setBankStatementForm({...bankStatementForm,description:e.target.value})} placeholder="Contoh: Transfer pelanggan"/></label><label>Referensi<input value={bankStatementForm.reference} onChange={e=>setBankStatementForm({...bankStatementForm,reference:e.target.value})} placeholder="Nomor referensi (opsional)"/></label><label>Debit rekening koran (uang keluar)<input type="number" min="0" step="0.01" value={bankStatementForm.debit} onChange={e=>setBankStatementForm({...bankStatementForm,debit:e.target.value,credit:'0'})}/></label><label>Kredit rekening koran (uang masuk)<input type="number" min="0" step="0.01" value={bankStatementForm.credit} onChange={e=>setBankStatementForm({...bankStatementForm,credit:e.target.value,debit:'0'})}/></label><button className="primary-btn" disabled={bankLineSaving}>{bankLineSaving?'Menyimpan...':'Tambah mutasi rekening koran'}</button></form>}
+          {bankStatementLines.length===0?<div className="empty-state">Belum ada mutasi rekening koran untuk dicocokkan.</div>:<div className="table-wrap"><table><thead><tr><th>TANGGAL</th><th>KETERANGAN / REF</th><th>DEBIT BANK</th><th>KREDIT BANK</th><th>COCOKKAN DENGAN JURNAL</th><th>STATUS</th></tr></thead><tbody>{bankStatementLines.map(line=>{const matchedCandidate=bankReconciliationCandidates.find(candidate=>candidate.journal_line_id===line.matched_journal_line_id);return <tr key={line.id}><td>{new Date(line.transaction_date+'T00:00:00').toLocaleDateString('id-ID')}</td><td><b>{line.description}</b><small>{line.reference||'—'}</small></td><td>{Number(line.statement_debit)>0?money(Number(line.statement_debit)):'—'}</td><td>{Number(line.statement_credit)>0?money(Number(line.statement_credit)):'—'}</td><td>{line.matched_journal_line_id?<><b>{matchedCandidate?.entry_no||'Jurnal cocok'}</b><small>{matchedCandidate?.description||''}</small></>:<select disabled={selectedBankReconciliation.status!=='draft'} value={bankCandidateSelection[line.id]||''} onChange={e=>setBankCandidateSelection(prev=>({...prev,[line.id]:e.target.value}))}><option value="">Pilih mutasi buku besar</option>{bankReconciliationCandidates.filter(candidate=>!candidate.is_matched).map(candidate=><option key={candidate.journal_line_id} value={candidate.journal_line_id}>{candidate.entry_date} · {candidate.entry_no} · {money(Number(candidate.debit)-Number(candidate.credit))}</option>)}</select>}</td><td>{line.matched_journal_line_id?<span className="stock">Cocok</span>:<span className="role-pill">Belum cocok</span>}{selectedBankReconciliation.status==='draft'&&<div className="row-actions">{line.matched_journal_line_id?<button type="button" className="text-btn" disabled={bankLineSaving} onClick={()=>void unmatchBankStatementLine(line)}>Lepas</button>:<button type="button" className="text-btn" disabled={bankLineSaving||!bankCandidateSelection[line.id]} onClick={()=>void matchBankStatementLine(line)}>Cocokkan</button>}</div>}</td></tr>})}</tbody></table></div>}
+          {selectedBankReconciliation.status==='draft'?<button className="primary-btn" style={{marginTop:16}} disabled={bankReconciliationSaving||bankStatementLines.length===0||bankStatementLines.some(line=>!line.matched_journal_line_id)} onClick={()=>void finalizeBankReconciliation(selectedBankReconciliation)}>Selesaikan dan kunci rekonsiliasi</button>:<div style={{marginTop:16}}><span className="stock">Final pada {selectedBankReconciliation.reconciled_at?new Date(selectedBankReconciliation.reconciled_at).toLocaleString('id-ID'):'—'}</span><label>Alasan membuka kembali<input value={bankReopenReason} onChange={e=>setBankReopenReason(e.target.value)} minLength={10} placeholder="Minimal 10 karakter"/></label><button className="secondary-btn" disabled={bankReconciliationSaving||bankReopenReason.trim().length<10} onClick={()=>void reopenBankReconciliation(selectedBankReconciliation)}>Buka kembali rekonsiliasi</button></div>}
+          <p className="hint">Rekonsiliasi hanya dapat difinalkan jika seluruh mutasi rekening koran dan seluruh jurnal pada akun/periode tersebut sudah cocok, serta saldo awal dan akhir sama persis. Mutasi biaya bank perlu dicatat dahulu sebagai transaksi/jurnal agar dapat dicocokkan.</p>
+        </>}
+      </section>
+      <section className="panel products-panel">
+        <div className="panel-head"><div><h2>Periode akuntansi</h2><p>Periode yang ditutup akan mengunci jurnal pada tanggal tersebut. Membuka kembali periode memerlukan alasan dan meninggalkan jejak audit.</p></div><span className="role-pill">{accountingPeriods.filter(period=>period.status==='closed').length} DITUTUP</span></div>
+        <form className="expense-form" onSubmit={createAccountingPeriod}><label>Kode periode<input required maxLength={40} value={accountingPeriodForm.period_code} onChange={e=>setAccountingPeriodForm({...accountingPeriodForm,period_code:e.target.value})} placeholder="2026-12"/></label><label>Tanggal mulai<input required type="date" value={accountingPeriodForm.period_start} max={accountingPeriodForm.period_end} onChange={e=>setAccountingPeriodForm({...accountingPeriodForm,period_start:e.target.value})}/></label><label>Tanggal akhir<input required type="date" value={accountingPeriodForm.period_end} min={accountingPeriodForm.period_start} onChange={e=>setAccountingPeriodForm({...accountingPeriodForm,period_end:e.target.value})}/></label><label>Catatan<input value={accountingPeriodForm.notes} onChange={e=>setAccountingPeriodForm({...accountingPeriodForm,notes:e.target.value})} placeholder="Opsional"/></label><button className="primary-btn" disabled={periodSaving}>{periodSaving?'Menyimpan...':'Buat periode'}</button></form>
+        {accountingPeriods.length===0?<div className="empty-state">Belum ada periode akuntansi.</div>:<><label style={{display:'block',marginTop:16}}>Alasan tutup / buka kembali periode<input value={periodActionReason} onChange={e=>setPeriodActionReason(e.target.value)} placeholder="Alasan perubahan periode (wajib saat membuka kembali)"/></label><div className="table-wrap"><table><thead><tr><th>PERIODE</th><th>RENTANG TANGGAL</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody>{accountingPeriods.map(period=><tr key={period.id}><td><b>{period.period_code}</b><small>{period.notes||'—'}</small></td><td>{period.period_start} — {period.period_end}</td><td>{period.status==='closed'?<span className="stock">Ditutup</span>:<span className="role-pill">Terbuka</span>}</td><td>{period.status==='open'?<button type="button" className="text-btn" disabled={periodSaving} onClick={()=>void closeAccountingPeriod(period)}>Tutup periode</button>:<button type="button" className="text-btn" disabled={periodSaving||periodActionReason.trim().length<10} onClick={()=>void reopenAccountingPeriod(period)}>Buka kembali</button>}</td></tr>)}</tbody></table></div></>}
+        <p className="hint">Penutupan ditolak jika masih ada jurnal Draft, jurnal terposting tidak seimbang, shift kasir terbuka, transaksi aktif tanpa jurnal, atau rekonsiliasi bank Draft yang bertumpang tindih.</p>
+      </section>
+      <section className="panel products-panel"><div className="panel-head"><div><h2>Daftar akun (Chart of Accounts)</h2><p>Struktur akun standar sebagai dasar laporan keuangan.</p></div><button className="text-btn" onClick={()=>void loadData()}><Activity size={14}/> Segarkan</button></div>{accounts.length===0?<div className="empty-state"><BookOpen size={28}/><b>Daftar akun belum tersedia</b><span>Pastikan migration 018 sudah berhasil dijalankan di Supabase.</span></div>:<div className="table-wrap"><table><thead><tr><th>KODE</th><th>NAMA AKUN</th><th>KELOMPOK</th><th>SALDO NORMAL</th><th>STATUS</th></tr></thead><tbody>{accounts.map(account=><tr key={account.id}><td><b>{account.code}</b></td><td>{account.name}{account.is_system&&<small style={{display:'block',color:'#779080'}}>Akun sistem</small>}</td><td><span className="role-pill">{({asset:'Aset',liability:'Liabilitas',equity:'Ekuitas',revenue:'Pendapatan',expense:'Beban'} as Record<string,string>)[account.account_type]}</span></td><td>{account.normal_balance==='debit'?'Debit':'Kredit'}</td><td><span className="status-chip">{account.is_active?'Aktif':'Nonaktif'}</span></td></tr>)}</tbody></table></div>}</section><section className="panel products-panel"><div className="panel-head"><div><h2>Pemetaan akun payroll</h2><p>Atur akun buku besar untuk setiap kode komponen. Penghasilan masuk ke akun beban; potongan diarahkan ke aset/piutang atau kewajiban. Komponen yang belum dipetakan akan memblokir pembayaran payroll.</p></div><span className="role-pill">{payrollAccountingMappings.length} PEMETAAN</span></div>
           <form className="workspace-name-form" onSubmit={savePayrollPayableAccount}><label>Akun utang gaji bersih<select required value={payrollAccountingSetting?.payroll_payable_account_id||''} onChange={e=>setPayrollAccountingSetting(prev=>prev?{...prev,payroll_payable_account_id:e.target.value}:{workspace_id:workspace?.id||'',payroll_payable_account_id:e.target.value})}><option value="">Pilih akun kewajiban</option>{accounts.filter(account=>account.is_active&&account.account_type==='liability').map(account=><option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label><button className="primary-btn" disabled={payrollAccountingSaving||!payrollAccountingSetting?.payroll_payable_account_id}>{payrollAccountingSaving?'Menyimpan...':'Simpan akun utang gaji'}</button></form>
           <form className="expense-form" onSubmit={savePayrollAccountingMapping}><label>Jenis komponen<select value={payrollAccountingForm.item_type} onChange={e=>setPayrollAccountingForm({...payrollAccountingForm,item_type:e.target.value as 'earning'|'deduction',account_id:''})}><option value="earning">Penghasilan</option><option value="deduction">Potongan</option></select></label><label>Kode komponen<input required maxLength={120} value={payrollAccountingForm.item_code} onChange={e=>setPayrollAccountingForm({...payrollAccountingForm,item_code:e.target.value.toUpperCase()})} placeholder="BASE / ALLOWANCE / LOAN"/></label><label>Akun tujuan<select required value={payrollAccountingForm.account_id} onChange={e=>setPayrollAccountingForm({...payrollAccountingForm,account_id:e.target.value})}><option value="">Pilih akun</option>{accounts.filter(account=>account.is_active&&(payrollAccountingForm.item_type==='earning'?account.account_type==='expense':['asset','liability'].includes(account.account_type))).map(account=><option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label><button className="primary-btn" disabled={payrollAccountingSaving}>{payrollAccountingSaving?'Menyimpan...':'Tambah / perbarui pemetaan'}</button></form>
           {payrollAccountingMappings.length===0?<div className="empty-state">Belum ada pemetaan komponen. Payroll tidak dapat ditandai dibayar sampai semua kode komponen memiliki akun.</div>:<div className="table-wrap"><table><thead><tr><th>JENIS</th><th>KODE</th><th>AKUN BUKU BESAR</th><th>AKSI</th></tr></thead><tbody>{payrollAccountingMappings.map(mapping=><tr key={mapping.id}><td>{mapping.item_type==='earning'?'Penghasilan':'Potongan'}</td><td><b>{mapping.item_code}</b></td><td><select value={mapping.account_id} onChange={e=>setPayrollAccountingMappings(prev=>prev.map(item=>item.id===mapping.id?{...item,account_id:e.target.value}:item))}>{accounts.filter(account=>account.is_active&&(mapping.item_type==='earning'?account.account_type==='expense':['asset','liability'].includes(account.account_type))).map(account=><option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></td><td><div className="row-actions"><button type="button" className="text-btn" disabled={payrollAccountingSaving} onClick={()=>void updatePayrollAccountingMapping(mapping)}>Simpan</button><button type="button" className="text-btn" disabled={payrollAccountingSaving} onClick={()=>void deletePayrollAccountingMapping(mapping)}>Hapus</button></div></td></tr>)}</tbody></table></div>}
