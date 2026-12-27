@@ -33,10 +33,13 @@ begin
   into fn
   from pg_proc p
   where p.oid='public.set_workspace_payroll_entry_items(uuid,uuid,jsonb)'::regprocedure;
-  if fn is null or not fn.prosecdef then
+  if not found then
+    raise exception 'FAIL: payroll component RPC is missing.';
+  end if;
+  if not fn.prosecdef then
     raise exception 'FAIL: payroll component RPC must be SECURITY DEFINER.';
   end if;
-  if not exists(select 1 from unnest(coalesce(fn.proconfig,array[]::text[])) cfg where cfg like 'search_path=%') then
+  if not exists(select 1 from unnest(coalesce(fn.proconfig,array[]::text[])) as config(setting) where setting like 'search_path=%') then
     raise exception 'FAIL: payroll component RPC must pin search_path.';
   end if;
   if not has_function_privilege('authenticated','public.set_workspace_payroll_entry_items(uuid,uuid,jsonb)','EXECUTE') then
