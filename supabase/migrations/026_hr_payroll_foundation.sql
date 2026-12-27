@@ -22,6 +22,7 @@ create table if not exists public.hr_payroll_periods (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint hr_payroll_period_code_unique unique (workspace_id,period_code),
+  constraint hr_payroll_period_workspace_id_unique unique (workspace_id,id),
   constraint hr_payroll_period_dates_valid check (period_end >= period_start),
   constraint hr_payroll_review_metadata check ((reviewed_by is null) = (reviewed_at is null)),
   constraint hr_payroll_approval_metadata check ((approved_by is null) = (approved_at is null)),
