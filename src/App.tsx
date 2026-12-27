@@ -1436,13 +1436,13 @@ export default function App() {
                 {best?<div className="bank-match-suggestion">
                   <b>{best.candidate.entry_no} · {money(best.candidate.debit||best.candidate.credit)}</b>
                   <small>{best.candidate.entry_date} · Skor {best.score}/100 · {best.reasons.join(' · ')}</small>
-                  <div className="row-actions"><button type="button" className="secondary-btn" disabled={selectedBankReconciliation.status!=='draft'||bankLineSaving||best.score<60} onClick={()=>{setBankCandidateSelection(prev=>({...prev,[line.id]:best.candidate.journal_line_id}));setNotice('Kandidat terpilih. Tekan Cocokkan untuk mengonfirmasi.')}}>Pilih kandidat</button>
+                  <div className="row-actions"><button type="button" className="secondary-btn" disabled={selectedBankReconciliation.status!=='draft'||bankLineSaving||best.score<60} onClick={()=>{setBankCandidateSelection(prev=>({...prev,[line.id]:best.candidate.journal_line_id}));setNotice('Kandidat dipilih. Periksa kembali sebelum menekan Cocokkan.')}}>Pilih kandidat</button>
                   {suggestions.length>1&&<button type="button" className="text-btn" onClick={()=>setBankSuggestionExpanded(prev=>({...prev,[line.id]:!prev[line.id]}))}>{expanded?'Sembunyikan':'Lihat '+suggestions.length+' kandidat'}</button>}</div>
                 </div>:<small>Tidak ada kandidat dengan nominal dan arah mutasi yang sama.</small>}
                 {expanded&&suggestions.slice(1,6).map(item=><div className="bank-match-suggestion" key={item.candidate.journal_line_id}>
                   <b>{item.candidate.entry_no} · {money(item.candidate.debit||item.candidate.credit)}</b>
                   <small>{item.candidate.entry_date} · Skor {item.score}/100 · {item.reasons.join(' · ')}</small>
-                  <button type="button" className="text-btn" disabled={selectedBankReconciliation.status!=='draft'||bankLineSaving||item.score<60} onClick={()=>{setBankCandidateSelection(prev=>({...prev,[line.id]:item.candidate.journal_line_id}));setNotice('Kandidat terpilih. Tekan Cocokkan untuk mengonfirmasi.')}}>Pilih kandidat ini</button>
+                  <button type="button" className="text-btn" disabled={selectedBankReconciliation.status!=='draft'||bankLineSaving||item.score<60} onClick={()=>{setBankCandidateSelection(prev=>({...prev,[line.id]:item.candidate.journal_line_id}));setNotice('Kandidat dipilih. Periksa kembali sebelum menekan Cocokkan.')}}>Pilih kandidat ini</button>
                 </div>)}
                 <label className="bank-match-manual">Pilih manual<select disabled={selectedBankReconciliation.status!=='draft'} value={bankCandidateSelection[line.id]||''} onChange={e=>setBankCandidateSelection(prev=>({...prev,[line.id]:e.target.value}))}><option value="">Pilih jurnal</option>{suggestions.map(item=><option key={item.candidate.journal_line_id} value={item.candidate.journal_line_id}>{item.candidate.entry_date} · {item.candidate.entry_no} · {money(item.candidate.debit||item.candidate.credit)}</option>)}</select></label>
               </>}</td>
