@@ -147,7 +147,25 @@ jobs:
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/hrd_finance_role_separation_regression.sql
 
-      - name: Run authenticated HRD and Finance runtime RLS regression
+      - name: Apply HR payroll approval controls migration to test database
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/028_hr_payroll_approval_controls.sql
+
+      - name: Verify HR payroll approval controls migration is idempotent
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/028_hr_payroll_approval_controls.sql
+
+      - name: Run HR payroll approval lifecycle regression audit
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/hr_payroll_lifecycle_regression.sql
+
+      - name: Run authenticated HRD, Finance and payroll lifecycle runtime regression
         env:
           SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |

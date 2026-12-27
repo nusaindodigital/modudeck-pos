@@ -118,6 +118,59 @@ begin
       raise;
   end;
 
+  -- Finance submits the prepared draft. Submission freezes the detail rows and snapshots totals.
+  perform public.submit_workspace_payroll_period(v_workspace,v_period);
+  select count(*) into v_count from public.hr_payroll_periods
+  where workspace_id=v_workspace and id=v_period and status='review'
+    and reviewed_by=v_finance_user and reviewed_entry_count=1
+    and reviewed_gross_amount=5000000 and reviewed_deduction_amount=0 and reviewed_net_amount=5000000;
+  if v_count <> 1 then raise exception 'FAIL: Finance submission did not create the expected review snapshot.'; end if;
+
+  begin
+    update public.hr_payroll_entries set gross_amount=1 where id=v_entry;
+    raise exception 'TEST_EXPECTED_DENIAL: Finance modified a submitted payroll entry.';
+  exception
+    when insufficient_privilege then null;
+    when others then
+      if sqlerrm like 'TEST_EXPECTED_DENIAL:%' then raise; end if;
+      raise;
+  end;
+  begin
+    perform public.approve_workspace_payroll_period(v_workspace,v_period);
+    raise exception 'TEST_EXPECTED_DENIAL: Finance approved its own payroll.';
+  exception
+    when others then
+      if sqlerrm like 'TEST_EXPECTED_DENIAL:%' then raise; end if;
+      if sqlerrm not like '%Persetujuan payroll hanya dapat dilakukan Owner atau Admin%' then raise; end if;
+  end;
+
+  -- A different Admin approves; the Owner (not the approver) records payment.
+  execute 'reset role';
+  perform set_config('request.jwt.claim.sub',v_owner::text,true);
+  perform set_config('request.jwt.claims',
+    jsonb_build_object('sub',v_owner::text,'role','authenticated')::text,true);
+  update public.memberships set role='admin'
+    where workspace_id=v_workspace and user_id=v_hrd_user;
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claim.sub',v_hrd_user::text,true);
+  perform set_config('request.jwt.claims',
+    jsonb_build_object('sub',v_hrd_user::text,'role','authenticated')::text,true);
+  perform public.approve_workspace_payroll_period(v_workspace,v_period);
+  execute 'reset role';
+  perform set_config('request.jwt.claim.sub',v_owner::text,true);
+  perform set_config('request.jwt.claims',
+    jsonb_build_object('sub',v_owner::text,'role','authenticated')::text,true);
+  execute 'set local role authenticated';
+  perform public.mark_workspace_payroll_period_paid(v_workspace,v_period);
+  select count(*) into v_count from public.hr_payroll_periods
+  where workspace_id=v_workspace and id=v_period and status='paid'
+    and reviewed_by=v_finance_user and approved_by=v_hrd_user and paid_by=v_owner;
+  if v_count <> 1 then raise exception 'FAIL: payroll maker-checker payment lifecycle metadata is invalid.'; end if;
+  select count(*) into v_count from public.hr_payroll_audit_log
+  where workspace_id=v_workspace and payroll_period_id=v_period
+    and event_type in ('submitted','approved','paid');
+  if v_count <> 3 then raise exception 'FAIL: payroll lifecycle audit must contain submitted, approved and paid events.'; end if;
+
   execute 'reset role';
   perform set_config('request.jwt.claim.sub',v_owner::text,true);
   perform set_config('request.jwt.claims',

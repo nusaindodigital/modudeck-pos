@@ -34,10 +34,12 @@ begin
     end if;
 
     if not has_table_privilege('authenticated',format('public.%I',v_table),'SELECT')
-       or not has_table_privilege('authenticated',format('public.%I',v_table),'INSERT')
-       or not has_table_privilege('authenticated',format('public.%I',v_table),'UPDATE')
-       or not has_table_privilege('authenticated',format('public.%I',v_table),'DELETE') then
-      raise exception 'FAIL: authenticated SQL grants are incomplete for %.',v_table;
+       or not has_table_privilege('authenticated',format('public.%I',v_table),'INSERT') then
+      raise exception 'FAIL: authenticated read/draft-insert SQL grants are incomplete for %.',v_table;
+    end if;
+    if has_table_privilege('authenticated',format('public.%I',v_table),'UPDATE')
+       or has_table_privilege('authenticated',format('public.%I',v_table),'DELETE') then
+      raise exception 'FAIL: authenticated direct update/delete must be revoked for %; use guarded lifecycle RPCs.',v_table;
     end if;
   end loop;
 
@@ -72,6 +74,6 @@ begin
     raise exception 'FAIL: payroll period dates must be valid.';
   end if;
 
-  raise notice 'PASS: payroll tables have exclusive Finance/Owner/Admin RLS policies, SQL grants, tenant-scoped relations and integrity constraints.';
+  raise notice 'PASS: payroll tables have exclusive Finance/Owner/Admin RLS policies, draft insert/read grants, guarded lifecycle mutations, tenant-scoped relations and integrity constraints.';
 end
 $hr_payroll_policy_audit$;
