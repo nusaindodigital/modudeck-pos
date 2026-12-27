@@ -141,6 +141,12 @@ jobs:
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/hrd_finance_role_separation_regression.sql
 
+      - name: Run authenticated HRD and Finance runtime RLS regression
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/hrd_finance_role_runtime_regression.sql
+
       - name: Run HR payroll access and integrity regression audit
         env:
           SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
