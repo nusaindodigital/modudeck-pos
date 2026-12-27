@@ -1,4 +1,4 @@
--- MODUDECK POS 022: configurable account mapping for payment methods and expense categories.
+-- MODUDECK POS 023: configurable account mapping for payment methods and expense categories.
 -- Additive only: existing posted journals are preserved and never rewritten.
 begin;
 
