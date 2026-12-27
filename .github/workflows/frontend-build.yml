@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "src/**"
+      - "index.html"
       - "package.json"
       - "tsconfig*.json"
       - "vite.config.*"
@@ -13,18 +14,21 @@ on:
       - main
     paths:
       - "src/**"
+      - "index.html"
       - "package.json"
       - "tsconfig*.json"
       - "vite.config.*"
       - ".github/workflows/frontend-build.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  frontend-build:
     name: TypeScript and Vite production build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -34,5 +38,5 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-      - name: Build frontend
+      - name: Run production build
         run: npm run build

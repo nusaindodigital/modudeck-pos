@@ -181,7 +181,8 @@ export default function App() {
       if(dayGap===0)reasons.push('Tanggal sama')
       else if(dayGap<=7)reasons.push('Selisih tanggal '+dayGap+' hari')
       const searchable=normalizeBankMatchText(candidate.entry_no+' '+candidate.description)
-      const exactReference=!!line.reference&&searchable.includes(normalizeBankMatchText(line.reference))
+      const normalizedReference=normalizeBankMatchText(line.reference||'')
+      const exactReference=normalizedReference.length>0&&searchable.includes(normalizedReference)
       const refOverlap=referenceTokens.length?referenceTokens.filter(t=>searchable.includes(t)).length/referenceTokens.length:0
       const refPoints=exactReference?35:Math.round(refOverlap*20)
       if(exactReference)reasons.push('Referensi cocok')
