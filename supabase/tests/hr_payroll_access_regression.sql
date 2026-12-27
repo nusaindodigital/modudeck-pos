@@ -62,6 +62,12 @@ begin
   if not exists (select 1 from pg_constraint where conrelid='public.hr_payroll_entries'::regclass and conname='hr_payroll_entry_period_employee_unique' and contype='u') then
     raise exception 'FAIL: one employee must have at most one payroll entry per period.';
   end if;
+  if not exists (select 1 from pg_constraint where conrelid='public.hr_payroll_periods'::regclass and conname='hr_payroll_period_workspace_id_unique' and contype='u') then
+    raise exception 'FAIL: payroll periods must expose the tenant-scoped composite key required by child foreign keys.';
+  end if;
+  if not exists (select 1 from pg_constraint where conrelid='public.hr_payroll_entries'::regclass and conname='hr_payroll_entry_workspace_id_unique' and contype='u') then
+    raise exception 'FAIL: payroll entries must expose the tenant-scoped composite key required by payroll item foreign keys.';
+  end if;
   if not exists (select 1 from pg_constraint where conrelid='public.hr_payroll_periods'::regclass and conname='hr_payroll_period_dates_valid' and contype='c') then
     raise exception 'FAIL: payroll period dates must be valid.';
   end if;
