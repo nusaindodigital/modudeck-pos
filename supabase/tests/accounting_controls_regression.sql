@@ -29,7 +29,7 @@ begin
 
   v_fn:=to_regprocedure('public.get_workspace_accounting_balances(uuid,date,date)');
   select lower(pg_get_functiondef(v_fn)) into v_def;
-  if position('je.id is not null' in v_def)=0 or position('je.status = ''posted''' in v_def)=0 then
+  if position('je.id is not null' in v_def)=0 or position('je.status=''posted''' in v_def)=0 then
     raise exception 'FAIL: cumulative report must include only posted journal rows.';
   end if;
 
