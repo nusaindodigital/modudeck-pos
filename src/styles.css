@@ -515,3 +515,50 @@ button,input,select,textarea{font-size:inherit}
  .app-shell .page-heading h1{font-size:27px}
  .app-shell table{min-width:680px}
 }
+
+
+/* Android/mobile viewport fix: let the workspace flow vertically instead of
+   trapping the content inside two nested 100vh scroll containers. */
+@media screen and (max-width: 760px) {
+  .app-shell {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100svh;
+    overflow: visible;
+    align-items: stretch;
+  }
+
+  .app-shell > .sidebar {
+    position: relative;
+    top: auto;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    flex: none;
+    overflow: visible;
+  }
+
+  .app-shell > .main-area {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    flex: 1 0 auto;
+    overflow: visible;
+    overscroll-behavior: auto;
+    scrollbar-gutter: auto;
+  }
+
+  .app-shell > .main-area > .dash-top {
+    position: relative;
+    top: auto;
+  }
+
+  .app-shell > .main-area > .dash-content {
+    min-height: 0;
+    height: auto;
+    flex: 1 0 auto;
+  }
+}
