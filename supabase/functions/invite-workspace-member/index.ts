@@ -78,7 +78,7 @@ Deno.serve(async (req: Request) => {
   if (!["list_members", "update_member", "reset_password"].includes(action) && (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
     return respond({ error: "Alamat email yang valid wajib diisi." }, 400)
   }
-  if (!["list_members", "update_member", "reset_password"].includes(action) && !["admin", "cashier", "warehouse"].includes(role ?? "")) {
+  if (!["list_members", "update_member", "reset_password"].includes(action) && !["admin", "hrd", "finance", "cashier", "warehouse"].includes(role ?? "")) {
     return respond({ error: "Role undangan tidak valid." }, 400)
   }
 
@@ -109,8 +109,8 @@ Deno.serve(async (req: Request) => {
   if (!["owner", "admin"].includes(callerMembership.role)) {
     return respond({ error: "Hanya Owner atau Admin yang dapat mengundang anggota." }, 403)
   }
-  if (callerMembership.role === "admin" && role === "admin") {
-    return respond({ error: "Admin hanya dapat mengundang Kasir atau Gudang. Penunjukan Admin hanya dapat dilakukan Owner." }, 403)
+  if (callerMembership.role === "admin" && !["cashier", "warehouse"].includes(role ?? "")) {
+    return respond({ error: "Admin hanya dapat mengundang Kasir atau Gudang. Penunjukan Admin, HRD, dan Finance hanya dapat dilakukan Owner." }, 403)
   }
 
   if (action === "list_members") {
@@ -178,7 +178,7 @@ Deno.serve(async (req: Request) => {
     if (!targetUserId || !nextName || nextName.length > 120) {
       return respond({ error: "User ID dan nama lengkap wajib diisi (maksimal 120 karakter)." }, 400)
     }
-    if (!["admin", "cashier", "warehouse"].includes(nextRole ?? "")) {
+    if (!["admin", "hrd", "finance", "cashier", "warehouse"].includes(nextRole ?? "")) {
       return respond({ error: "Role anggota tidak valid. Role Owner tidak dapat diberikan melalui fitur ini." }, 400)
     }
     const { data: targetMembership, error: targetError } = await adminClient
