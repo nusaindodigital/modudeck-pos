@@ -13,6 +13,8 @@ declare
   v_employee uuid;
   v_period uuid;
   v_entry uuid;
+  v_unitemized_period uuid;
+  v_unitemized_entry uuid;
   v_count bigint;
   v_code text := 'RLS-' || replace(gen_random_uuid()::text,'-','');
 begin
@@ -144,6 +146,27 @@ begin
   where workspace_id=v_workspace and payroll_entry_id=v_entry
     and item_type='earning' and item_code='BASE' and amount=5000000;
   if v_count <> 1 then raise exception 'FAIL: reconciled payroll component was not stored.'; end if;
+
+  -- The database must reject submission if any employee entry lacks itemized components.
+  insert into public.hr_payroll_periods(workspace_id,period_code,period_start,period_end,created_by)
+  values(v_workspace,v_code||'-EMPTY',current_date,current_date,v_owner)
+  returning id into v_unitemized_period;
+  insert into public.hr_payroll_entries(
+    workspace_id,payroll_period_id,employee_id,employee_code_snapshot,employee_name_snapshot,
+    base_salary_snapshot,gross_amount,deduction_amount,net_amount
+  ) values(v_workspace,v_unitemized_period,v_employee,v_code,'[TEST] Missing Components',5000000,1000,0,1000)
+  returning id into v_unitemized_entry;
+  begin
+    perform public.submit_workspace_payroll_period(v_workspace,v_unitemized_period);
+    raise exception 'TEST_EXPECTED_DENIAL: payroll with missing component breakdown was submitted.';
+  exception
+    when others then
+      if sqlerrm like 'TEST_EXPECTED_DENIAL:%' then raise; end if;
+      if sqlerrm not like '%Rincian komponen setiap pegawai harus lengkap%' then raise; end if;
+  end;
+  select count(*) into v_count from public.hr_payroll_periods
+  where id=v_unitemized_period and status='draft';
+  if v_count <> 1 then raise exception 'FAIL: rejected unitemized payroll did not remain Draft.'; end if;
 
   -- HRD must not see compensation-linked payroll component values.
   perform set_config('request.jwt.claim.sub',v_hrd_user::text,true);
