@@ -497,14 +497,15 @@ export default function App() {
   }
   async function importBankCsv() {
     if(!supabase||!workspace||!selectedBankReconciliation||!bankCsvFile||bankCsvSaving)return
-    if(!bankCsvPreview.length||bankCsvPreview.length!==bankCsvRecords.length){setNotice('Ada baris tidak valid. Periksa tanggal, keterangan, debit dan kredit.');return}
-    if(bankCsvPreview.some(r=>r.transaction_date<selectedBankReconciliation.period_start||r.transaction_date>selectedBankReconciliation.period_end)){setNotice('Ada tanggal di luar rentang rekonsiliasi.');return}
-    if(!window.confirm('Impor '+bankCsvPreview.length+' mutasi ke rekonsiliasi ini?'))return
+    const validRows=bankCsvPreview.filter((row):row is BankCsvParsedRow=>row!==null)
+    if(!validRows.length||validRows.length!==bankCsvRecords.length){setNotice('Ada baris tidak valid. Periksa tanggal, keterangan, debit dan kredit.');return}
+    if(validRows.some(r=>r.transaction_date<selectedBankReconciliation.period_start||r.transaction_date>selectedBankReconciliation.period_end)){setNotice('Ada tanggal di luar rentang rekonsiliasi.');return}
+    if(!window.confirm('Impor '+validRows.length+' mutasi ke rekonsiliasi ini?'))return
     setBankCsvSaving(true);setNotice('')
     try{
       const digest=await crypto.subtle.digest('SHA-256',await bankCsvFile.arrayBuffer())
       const key=Array.from(new Uint8Array(digest)).map(v=>v.toString(16).padStart(2,'0')).join('')
-      const {data,error}=await supabase.rpc('import_workspace_bank_statement_csv',{p_workspace_id:workspace.id,p_reconciliation_id:selectedBankReconciliation.id,p_import_key:key,p_file_name:bankCsvFile.name,p_rows:bankCsvPreview.map(r=>({row_number:r.row_number,transaction_date:r.transaction_date,description:r.description,reference:r.reference,debit:r.debit,credit:r.credit}))})
+      const {data,error}=await supabase.rpc('import_workspace_bank_statement_csv',{p_workspace_id:workspace.id,p_reconciliation_id:selectedBankReconciliation.id,p_import_key:key,p_file_name:bankCsvFile.name,p_rows:validRows.map(r=>({row_number:r.row_number,transaction_date:r.transaction_date,description:r.description,reference:r.reference,debit:r.debit,credit:r.credit}))})
       if(error)setNotice(error.message);else{setBankCsvFile(null);setBankCsvHeaders([]);setBankCsvRecords([]);setNotice('Berhasil mengimpor '+Number((data as Array<{imported_count:number}>|null)?.[0]?.imported_count||bankCsvPreview.length)+' mutasi. Silakan cocokkan dengan jurnal.');await loadData()}
     }catch(e){setNotice(e instanceof Error?e.message:'Gagal mengimpor CSV.')}
     setBankCsvSaving(false)
