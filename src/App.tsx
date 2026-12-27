@@ -160,8 +160,8 @@ export default function App() {
   }),[bankCsvRecords,bankCsvHeaders,bankCsvMapping])
 
 
-  const normalizeBankMatchText=(value:string)=>value.normalize('NFKD').replace(/[\\u0300-\\u036f]/g,'').toLocaleLowerCase('id-ID').replace(/[^a-z0-9]+/g,' ').trim()
-  const bankMatchTokens=(value:string)=>normalizeBankMatchText(value).split(/\\s+/).filter(token=>token.length>1&&!['transfer','trx','transaksi','payment','pembayaran','bank','mobile','online','debit','kredit','credit'].includes(token))
+  const normalizeBankMatchText=(value:string)=>value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('id-ID').replace(/[^a-z0-9]+/g,' ').trim()
+  const bankMatchTokens=(value:string)=>normalizeBankMatchText(value).split(/\s+/).filter(token=>token.length>1&&!['transfer','trx','transaksi','payment','pembayaran','bank','mobile','online','debit','kredit','credit'].includes(token))
   const bankDateDistance=(a:string,b:string)=>Math.abs(Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/86400000
   const getBankMatchSuggestions=(line:BankStatementLine):BankMatchSuggestion[]=>{
     const bankAmount=Number(line.statement_debit)>0?Number(line.statement_debit):Number(line.statement_credit)
@@ -169,7 +169,8 @@ export default function App() {
     const referenceTokens=bankMatchTokens(line.reference||'')
     const descriptionTokens=bankMatchTokens(line.description)
     return bankReconciliationCandidates.filter(candidate=>{
-      if(candidate.is_matched)return false
+      const selectedOnAnotherLine=Object.entries(bankCandidateSelection).some(([statementLineId,journalLineId])=>statementLineId!==line.id&&journalLineId===candidate.journal_line_id)
+      if(candidate.is_matched||selectedOnAnotherLine)return false
       const expectedBookAmount=moneyIn?Number(candidate.debit):Number(candidate.credit)
       const oppositeBookAmount=moneyIn?Number(candidate.credit):Number(candidate.debit)
       return Number.isFinite(expectedBookAmount)&&expectedBookAmount===bankAmount&&oppositeBookAmount===0
