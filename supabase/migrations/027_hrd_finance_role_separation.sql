@@ -113,6 +113,10 @@ drop policy if exists "Workspace admins can read HR employees" on public.hr_empl
 drop policy if exists "Workspace admins can add HR employees" on public.hr_employees;
 drop policy if exists "Workspace admins can update HR employees" on public.hr_employees;
 drop policy if exists "Workspace admins can delete HR employees" on public.hr_employees;
+drop policy if exists "HR roles can read HR employees" on public.hr_employees;
+drop policy if exists "HR roles can add HR employees" on public.hr_employees;
+drop policy if exists "HR roles can update HR employees" on public.hr_employees;
+drop policy if exists "HR roles can delete HR employees" on public.hr_employees;
 create policy "HR roles can read HR employees"
   on public.hr_employees for select to authenticated
   using (public.is_workspace_hrd(workspace_id));
@@ -129,16 +133,19 @@ create policy "HR roles can delete HR employees"
 
 -- Replace permissive legacy policies so HRD receives HR operations, not Finance.
 drop policy if exists "Workspace admins can manage HR attendance" on public.hr_attendance;
+drop policy if exists "HR roles can manage HR attendance" on public.hr_attendance;
 create policy "HR roles can manage HR attendance"
   on public.hr_attendance for all to authenticated
   using (public.is_workspace_hrd(workspace_id))
   with check (public.is_workspace_hrd(workspace_id));
 drop policy if exists "Workspace admins can manage HR leave" on public.hr_leave_requests;
+drop policy if exists "HR roles can manage HR leave" on public.hr_leave_requests;
 create policy "HR roles can manage HR leave"
   on public.hr_leave_requests for all to authenticated
   using (public.is_workspace_hrd(workspace_id))
   with check (public.is_workspace_hrd(workspace_id));
 drop policy if exists "Workspace admins can manage HR overtime" on public.hr_overtime;
+drop policy if exists "HR roles can manage HR overtime" on public.hr_overtime;
 create policy "HR roles can manage HR overtime"
   on public.hr_overtime for all to authenticated
   using (public.is_workspace_hrd(workspace_id))
@@ -146,16 +153,19 @@ create policy "HR roles can manage HR overtime"
 
 -- Payroll and its snapshots are Finance/Owner/Admin only.
 drop policy if exists "Workspace admins can manage payroll periods" on public.hr_payroll_periods;
+drop policy if exists "Finance roles can manage payroll periods" on public.hr_payroll_periods;
 create policy "Finance roles can manage payroll periods"
   on public.hr_payroll_periods for all to authenticated
   using (public.is_workspace_finance(workspace_id))
   with check (public.is_workspace_finance(workspace_id));
 drop policy if exists "Workspace admins can manage payroll entries" on public.hr_payroll_entries;
+drop policy if exists "Finance roles can manage payroll entries" on public.hr_payroll_entries;
 create policy "Finance roles can manage payroll entries"
   on public.hr_payroll_entries for all to authenticated
   using (public.is_workspace_finance(workspace_id))
   with check (public.is_workspace_finance(workspace_id));
 drop policy if exists "Workspace admins can manage payroll items" on public.hr_payroll_items;
+drop policy if exists "Finance roles can manage payroll items" on public.hr_payroll_items;
 create policy "Finance roles can manage payroll items"
   on public.hr_payroll_items for all to authenticated
   using (public.is_workspace_finance(workspace_id))
