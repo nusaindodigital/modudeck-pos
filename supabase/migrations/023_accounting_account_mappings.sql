@@ -82,7 +82,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 begin
   insert into public.accounting_payment_mappings(workspace_id,payment_method,account_id)
   select new.id, pm.payment_method, coa.id
