@@ -15,6 +15,11 @@ declare
   v_entry uuid;
   v_unitemized_period uuid;
   v_unitemized_entry uuid;
+  v_unmapped_period uuid;
+  v_unmapped_entry uuid;
+  v_journal uuid;
+  v_debit_total numeric(16,2);
+  v_credit_total numeric(16,2);
   v_count bigint;
   v_code text := 'RLS-' || replace(gen_random_uuid()::text,'-','');
 begin
@@ -168,6 +173,25 @@ begin
   where id=v_unitemized_period and status='draft';
   if v_count <> 1 then raise exception 'FAIL: rejected unitemized payroll did not remain Draft.'; end if;
 
+  -- A deduction code without an explicit accounting mapping may be submitted,
+  -- but must not be marked paid or journal-posted.
+  insert into public.hr_payroll_periods(workspace_id,period_code,period_start,period_end,created_by)
+  values(v_workspace,v_code||'-UNMAPPED',current_date,current_date,v_owner)
+  returning id into v_unmapped_period;
+  insert into public.hr_payroll_entries(
+    workspace_id,payroll_period_id,employee_id,employee_code_snapshot,employee_name_snapshot,
+    base_salary_snapshot,gross_amount,deduction_amount,net_amount
+  ) values(v_workspace,v_unmapped_period,v_employee,v_code,'[TEST] Unmapped Deduction',1000000,1000000,100000,900000)
+  returning id into v_unmapped_entry;
+  perform public.set_workspace_payroll_entry_items(
+    v_workspace,v_unmapped_entry,
+    jsonb_build_array(
+      jsonb_build_object('item_type','earning','item_code','BASE','item_label','Gaji pokok','amount',1000000,'source','manual'),
+      jsonb_build_object('item_type','deduction','item_code','LOAN','item_label','Pengembalian pinjaman','amount',100000,'source','manual')
+    )
+  );
+  perform public.submit_workspace_payroll_period(v_workspace,v_unmapped_period);
+
   -- HRD must not see compensation-linked payroll component values.
   perform set_config('request.jwt.claim.sub',v_hrd_user::text,true);
   perform set_config('request.jwt.claims',
@@ -250,14 +274,70 @@ begin
     jsonb_build_object('sub',v_owner::text,'role','authenticated')::text,true);
   execute 'set local role authenticated';
   perform public.mark_workspace_payroll_period_paid(v_workspace,v_period);
-  select count(*) into v_count from public.hr_payroll_periods
+  select count(*),min(journal_entry_id) into v_count,v_journal from public.hr_payroll_periods
   where workspace_id=v_workspace and id=v_period and status='paid'
-    and reviewed_by=v_finance_user and approved_by=v_hrd_user and paid_by=v_owner;
-  if v_count <> 1 then raise exception 'FAIL: payroll maker-checker payment lifecycle metadata is invalid.'; end if;
+    and reviewed_by=v_finance_user and approved_by=v_hrd_user and paid_by=v_owner
+    and journal_entry_id is not null;
+  if v_count <> 1 or v_journal is null then raise exception 'FAIL: payroll maker-checker payment metadata or journal link is invalid.'; end if;
+
+  select count(*) into v_count from public.journal_entries
+  where workspace_id=v_workspace and id=v_journal and source_type='payroll'
+    and source_id=v_period and status='posted';
+  if v_count <> 1 then raise exception 'FAIL: paid payroll must create one posted source journal.'; end if;
+  select coalesce(sum(debit),0),coalesce(sum(credit),0)
+    into v_debit_total,v_credit_total
+  from public.journal_lines where workspace_id=v_workspace and journal_entry_id=v_journal;
+  if v_debit_total<>5000000 or v_credit_total<>5000000 then
+    raise exception 'FAIL: payroll journal is not balanced at the expected amount (debit %, credit %).',v_debit_total,v_credit_total;
+  end if;
+  select count(*) into v_count
+  from public.journal_lines l join public.chart_of_accounts a
+    on a.id=l.account_id and a.workspace_id=l.workspace_id
+  where l.workspace_id=v_workspace and l.journal_entry_id=v_journal
+    and a.code='5003' and l.debit=5000000 and l.credit=0;
+  if v_count<>1 then raise exception 'FAIL: base salary must debit the configured salary expense account.'; end if;
+  select count(*) into v_count
+  from public.journal_lines l join public.chart_of_accounts a
+    on a.id=l.account_id and a.workspace_id=l.workspace_id
+  where l.workspace_id=v_workspace and l.journal_entry_id=v_journal
+    and a.code='2002' and l.credit=5000000 and l.debit=0;
+  if v_count<>1 then raise exception 'FAIL: net payroll must credit the configured payroll payable account.'; end if;
   select count(*) into v_count from public.hr_payroll_audit_log
   where workspace_id=v_workspace and payroll_period_id=v_period
     and event_type in ('submitted','approved','paid');
   if v_count <> 3 then raise exception 'FAIL: payroll lifecycle audit must contain submitted, approved and paid events.'; end if;
+  select count(*) into v_count from public.hr_payroll_audit_log
+  where workspace_id=v_workspace and payroll_period_id=v_period
+    and event_type='paid' and details->>'journal_entry_id'=v_journal::text;
+  if v_count<>1 then raise exception 'FAIL: payroll paid audit event must include its journal reference.'; end if;
+
+  -- An unmapped deduction blocks payment atomically; no partial journal or status change.
+  execute 'reset role';
+  perform set_config('request.jwt.claim.sub',v_owner::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',v_owner::text,'role','authenticated')::text,true);
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claim.sub',v_hrd_user::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',v_hrd_user::text,'role','authenticated')::text,true);
+  perform public.approve_workspace_payroll_period(v_workspace,v_unmapped_period);
+  execute 'reset role';
+  perform set_config('request.jwt.claim.sub',v_owner::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',v_owner::text,'role','authenticated')::text,true);
+  execute 'set local role authenticated';
+  begin
+    perform public.mark_workspace_payroll_period_paid(v_workspace,v_unmapped_period);
+    raise exception 'TEST_EXPECTED_DENIAL: payroll with unmapped deduction was paid.';
+  exception
+    when others then
+      if sqlerrm like 'TEST_EXPECTED_DENIAL:%' then raise; end if;
+      if sqlerrm not like '%komponen payroll yang belum dipetakan%' then raise; end if;
+  end;
+  select count(*) into v_count from public.hr_payroll_periods
+  where workspace_id=v_workspace and id=v_unmapped_period
+    and status='approved' and journal_entry_id is null;
+  if v_count<>1 then raise exception 'FAIL: failed payroll posting must leave the period approved with no journal link.'; end if;
+  select count(*) into v_count from public.journal_entries
+  where workspace_id=v_workspace and source_type='payroll' and source_id=v_unmapped_period;
+  if v_count<>0 then raise exception 'FAIL: unmapped payroll must not leave a partial journal.'; end if;
 
   execute 'reset role';
   perform set_config('request.jwt.claim.sub',v_owner::text,true);
