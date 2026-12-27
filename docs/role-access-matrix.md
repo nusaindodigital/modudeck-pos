@@ -22,7 +22,7 @@ This matrix describes frontend navigation and visibility. PostgreSQL RLS policie
 | Read payroll lifecycle audit | Yes | Yes | No | Yes | No | No |
 | Read payroll component breakdown and print paid payslip | Yes | Yes | No | Yes | No | No |
 | Manage Draft payroll components (totals must reconcile) | Yes | Yes | No | Yes | No | No |
-| Accounting and journal views | Yes | Yes | No | No | No | No |
+| Accounting, journal views and payroll account mapping | Yes | Yes | No | No | No | No |
 | Activity audit | Yes | Yes | No | No | No | No |
 | Workspace settings view | Yes | Yes | No | No | No | No |
 | Change workspace identity and branding | Yes | No | No | No | No | No |
@@ -36,6 +36,8 @@ This matrix describes frontend navigation and visibility. PostgreSQL RLS policie
 - Payroll lifecycle events (submitted, approved, paid, voided) are stored in a separate append-only audit log visible to Finance/Owner/Admin. The existing general activity audit remains Owner/Admin-only.
 - Migration 029 restricts payroll component writes to a Finance-checked SECURITY DEFINER RPC. Component totals must exactly reconcile to the entry gross and deduction amounts; edits are only possible while Draft. HRD cannot read payroll component details.
 - Payslips are available only for Paid periods. The browser print view can be saved as PDF; it includes the employee snapshot, period, itemized earnings/deductions, net pay and recorded payment date.
+- Migration 030 lets Owner/Admin map each payroll component code to a ledger account. Earnings must map to expense accounts; deductions map to asset/receivable or liability accounts; net salary payable maps to an active liability account. Missing or invalid mappings block payment.
+- Marking an approved payroll as Paid creates a balanced, source-linked journal in the same database transaction. A failed or incomplete journal leaves payroll Approved and does not create a partial posting. The action does not initiate a bank transfer.
 - Payroll periods can be cancelled only while Draft or Review, with a required reason. Approved/Paid payroll cannot be cancelled or edited through authenticated database privileges.
 - Owner and Admin retain access to the existing business modules. Only Owner may assign Admin, HRD, or Finance roles; Admin may assign only Cashier or Warehouse.
 - Warehouse lands on Product Catalog; Cashier lands on Cashier.
@@ -46,5 +48,6 @@ This matrix describes frontend navigation and visibility. PostgreSQL RLS policie
 - Migration 027 moves base salary out of `hr_employees` into `hr_employee_compensation`, applies role-specific RLS, and exposes a Finance-checked minimal payroll directory RPC.
 - Migration 028 adds guarded Draft → Review → Approved → Paid transitions, maker-checker separation, review-time totals snapshots, frozen payroll details after submission, and append-only lifecycle audit records. Direct authenticated UPDATE/DELETE privileges on payroll ledger tables are revoked; transitions use narrow SECURITY DEFINER RPCs.
 - Migration 029 adds controlled, reconciled earning/deduction components for payslips; authenticated users cannot write directly to the component ledger.
+- Migration 030 adds Owner/Admin payroll account mappings, a tenant-scoped payroll journal link, and balanced journal posting as part of the guarded payment transition. Unmapped deduction codes do not default to a guessed liability account.
 - Membership role assignment is also guarded in PostgreSQL and validated by the invitation Edge Function.
 - Regression tests must verify actual authenticated behavior for every role and cross-workspace isolation before release.
