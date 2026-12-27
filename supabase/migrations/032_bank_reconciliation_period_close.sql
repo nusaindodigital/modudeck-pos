@@ -99,8 +99,13 @@ create table if not exists public.accounting_bank_reconciliations (
 create index if not exists accounting_bank_reconciliations_workspace_idx
   on public.accounting_bank_reconciliations(workspace_id,period_end desc);
 
-alter table public.journal_lines
-  add constraint journal_lines_id_workspace_unique unique(id,workspace_id);
+do $journal_line_unique$
+begin
+  if not exists(select 1 from pg_constraint where conrelid='public.journal_lines'::regclass and conname='journal_lines_id_workspace_unique') then
+    alter table public.journal_lines add constraint journal_lines_id_workspace_unique unique(id,workspace_id);
+  end if;
+end
+$journal_line_unique$;
 
 create table if not exists public.accounting_bank_statement_lines (
   id uuid primary key default gen_random_uuid(),
@@ -129,7 +134,7 @@ create table if not exists public.accounting_bank_reconciliation_events (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null,
   reconciliation_id uuid not null,
-  event_type text not null check(event_type in ('created','statement_line_added','line_matched','line_unmatched','reconciled')),
+  event_type text not null check(event_type in ('created','statement_line_added','line_matched','line_unmatched','reconciled','reopened')),
   actor_id uuid references auth.users(id),
   details jsonb not null default '{}'::jsonb,
   occurred_at timestamptz not null default now(),
@@ -171,8 +176,8 @@ grant select on public.accounting_periods,public.accounting_period_events,
 -- A closed period is immutable for both journal headers and journal lines.
 create or replace function public.guard_closed_accounting_period_journal()
 returns trigger language plpgsql security definer set search_path=''
-as $$
-declare v_workspace uuid; v_entry_date date;
+as $
+declare v_workspace uuid; v_entry_date date; v_period_status text; v_entry_id uuid;
 begin
   if tg_table_name='journal_entries' then
     if tg_op='DELETE' then v_workspace:=old.workspace_id; v_entry_date:=old.entry_date;
@@ -183,12 +188,35 @@ begin
       where id=case when tg_op='DELETE' then old.journal_entry_id else new.journal_entry_id end
         and workspace_id=v_workspace;
   end if;
-  if v_entry_date is not null and exists(
-    select 1 from public.accounting_periods p
-    where p.workspace_id=v_workspace and p.status='closed'
-      and v_entry_date between p.period_start and p.period_end
-  ) then
-    raise exception 'Periode akuntansi sudah ditutup. Jurnal pada periode ini tidak dapat diubah.';
+  if v_entry_date is not null then
+    select p.status into v_period_status
+    from public.accounting_periods p
+    where p.workspace_id=v_workspace and v_entry_date between p.period_start and p.period_end
+    for share;
+    if v_period_status='closed' then
+      raise exception 'Periode akuntansi sudah ditutup. Jurnal pada periode ini tidak dapat diubah.';
+    end if;
+  end if;
+
+  -- A reconciled bank statement freezes every journal line affecting that bank account
+  -- in its statement date range. Reopen the reconciliation explicitly before adjustments.
+  if tg_table_name='journal_entries' and tg_op in ('UPDATE','DELETE') then
+    if exists(
+      select 1 from public.journal_lines jl
+      join public.accounting_bank_reconciliations r
+        on r.workspace_id=jl.workspace_id and r.account_id=jl.account_id
+      where jl.workspace_id=old.workspace_id and jl.journal_entry_id=old.id
+        and r.status='reconciled' and old.entry_date between r.period_start and r.period_end
+    ) then raise exception 'Jurnal terkait rekonsiliasi bank final. Buka kembali rekonsiliasi terlebih dahulu.'; end if;
+  elsif tg_table_name='journal_lines' then
+    v_entry_id:=case when tg_op='DELETE' then old.journal_entry_id else new.journal_entry_id end;
+    if exists(
+      select 1 from public.journal_entries je
+      join public.accounting_bank_reconciliations r
+        on r.workspace_id=je.workspace_id and r.account_id=case when tg_op='DELETE' then old.account_id else new.account_id end
+      where je.workspace_id=v_workspace and je.id=v_entry_id and je.status in ('posted','reversed')
+        and je.entry_date between r.period_start and r.period_end and r.status='reconciled'
+    ) then raise exception 'Mutasi bank sudah direkonsiliasi. Buka kembali rekonsiliasi terlebih dahulu.'; end if;
   end if;
   if tg_op='DELETE' then return old; end if;
   return new;
@@ -261,6 +289,19 @@ begin
     raise exception 'Masih ada shift kasir terbuka. Tutup shift terlebih dahulu sebelum menutup periode.';
   end if;
 
+  if exists(select 1 from public.sales s where s.workspace_id=p_workspace_id and s.status='completed'
+    and (s.created_at at time zone 'Asia/Jakarta')::date between p.period_start and p.period_end
+    and (select count(*) from public.journal_entries je where je.workspace_id=s.workspace_id
+      and je.source_type='sale' and je.source_id=s.id and je.status='posted')<>1) then
+    raise exception 'Ada penjualan aktif tanpa tepat satu jurnal terposting pada periode ini.';
+  end if;
+  if exists(select 1 from public.expenses e where e.workspace_id=p_workspace_id and e.status='active'
+    and e.expense_date between p.period_start and p.period_end
+    and (select count(*) from public.journal_entries je where je.workspace_id=e.workspace_id
+      and je.source_type='expense' and je.source_id=e.id and je.status='posted')<>1) then
+    raise exception 'Ada pengeluaran aktif tanpa tepat satu jurnal terposting pada periode ini.';
+  end if;
+
   select count(*) into v_unreconciled from public.accounting_bank_reconciliations r
   where r.workspace_id=p_workspace_id and r.status='draft'
     and daterange(r.period_start,r.period_end,'[]') && daterange(p.period_start,p.period_end,'[]');
@@ -301,6 +342,37 @@ begin
 end;
 $$;
 
+create or replace function public.reopen_workspace_bank_reconciliation(
+  p_workspace_id uuid,p_reconciliation_id uuid,p_reason text
+) returns void language plpgsql security definer set search_path=''
+as $
+declare r public.accounting_bank_reconciliations%rowtype;
+begin
+  if auth.uid() is null or not public.is_workspace_admin(p_workspace_id) then
+    raise exception 'Hanya Owner atau Admin yang dapat membuka kembali rekonsiliasi bank.';
+  end if;
+  if length(trim(coalesce(p_reason,'')))<10 then
+    raise exception 'Alasan membuka kembali rekonsiliasi minimal 10 karakter.';
+  end if;
+  select * into r from public.accounting_bank_reconciliations
+  where id=p_reconciliation_id and workspace_id=p_workspace_id for update;
+  if not found or r.status<>'reconciled' then raise exception 'Rekonsiliasi tidak ditemukan atau belum final.'; end if;
+  if exists(select 1 from public.accounting_periods p where p.workspace_id=p_workspace_id and p.status='closed'
+    and daterange(p.period_start,p.period_end,'[]') && daterange(r.period_start,r.period_end,'[]')) then
+    raise exception 'Periode akuntansi masih tertutup. Buka periode terlebih dahulu.';
+  end if;
+  if exists(select 1 from public.accounting_bank_reconciliations later
+    where later.workspace_id=p_workspace_id and later.account_id=r.account_id and later.status='reconciled'
+      and later.period_start>r.period_end) then
+    raise exception 'Rekonsiliasi tidak dapat dibuka karena ada rekonsiliasi setelahnya yang sudah final.';
+  end if;
+  update public.accounting_bank_reconciliations set status='draft',reconciled_by=null,reconciled_at=null
+  where id=r.id and workspace_id=p_workspace_id;
+  insert into public.accounting_bank_reconciliation_events(workspace_id,reconciliation_id,event_type,actor_id,details)
+  values(p_workspace_id,r.id,'reopened',auth.uid(),jsonb_build_object('reason',trim(p_reason)));
+end;
+$;
+
 create or replace function public.create_workspace_bank_reconciliation(
   p_workspace_id uuid,p_account_id uuid,p_period_start date,p_period_end date,
   p_statement_opening_balance numeric,p_statement_closing_balance numeric
@@ -324,6 +396,10 @@ begin
   if exists(select 1 from public.accounting_periods p where p.workspace_id=p_workspace_id
     and p.status='closed' and daterange(p.period_start,p.period_end,'[]') && daterange(p_period_start,p_period_end,'[]')) then
     raise exception 'Tidak dapat merekonsiliasi rentang yang berada pada periode tertutup.';
+  end if;
+  if exists(select 1 from public.accounting_bank_reconciliations r where r.workspace_id=p_workspace_id
+    and r.account_id=p_account_id and daterange(r.period_start,r.period_end,'[]') && daterange(p_period_start,p_period_end,'[]')) then
+    raise exception 'Rentang tanggal bertumpang tindih dengan rekonsiliasi bank lain pada akun ini.';
   end if;
   insert into public.accounting_bank_reconciliations(
     workspace_id,account_id,period_start,period_end,statement_opening_balance,statement_closing_balance,created_by
@@ -524,7 +600,8 @@ begin
     'public.get_workspace_bank_reconciliation_candidates(uuid,uuid)',
     'public.match_workspace_bank_statement_line(uuid,uuid,uuid)',
     'public.unmatch_workspace_bank_statement_line(uuid,uuid)',
-    'public.finalize_workspace_bank_reconciliation(uuid,uuid)'
+    'public.finalize_workspace_bank_reconciliation(uuid,uuid)',
+    'public.reopen_workspace_bank_reconciliation(uuid,uuid,text)'
   ] loop
     execute format('revoke all on function %s from public,anon',sig);
     execute format('grant execute on function %s to authenticated',sig);
