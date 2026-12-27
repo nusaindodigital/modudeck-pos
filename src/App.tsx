@@ -114,6 +114,7 @@ export default function App() {
   const [hrPayrollPeriodForm, setHrPayrollPeriodForm] = useState({ period_code: monthStartValue().slice(0,7), period_start: monthStartValue(), period_end: localDateValue(new Date()), notes: '' })
   const [hrPayrollEntryForm, setHrPayrollEntryForm] = useState({ period_id: '', employee_id: '', gross_amount: '', deduction_amount: '0' })
   const [hrPayrollSaving, setHrPayrollSaving] = useState(false)
+  const [compensationForm, setCompensationForm] = useState({ employee_id:'', base_salary:'0', effective_from:localDateValue(new Date()), notes:'' })
   const [hrAttendanceForm, setHrAttendanceForm] = useState({employee_id:'',attendance_date:localDateValue(new Date()),status:'present' as HrAttendance['status'],check_in:'09:00',check_out:'17:00',note:''})
   const [hrLeaveForm, setHrLeaveForm] = useState({employee_id:'',leave_type:'annual' as HrLeave['leave_type'],start_date:localDateValue(new Date()),end_date:localDateValue(new Date()),reason:''})
   const [hrOvertimeForm, setHrOvertimeForm] = useState({employee_id:'',overtime_date:localDateValue(new Date()),start_time:'17:00',end_time:'19:00',reason:''})
@@ -397,6 +398,31 @@ export default function App() {
     else { await loadData(); if(data?.id) setHrPayrollEntryForm(prev=>({...prev,period_id:data.id})); setNotice('Periode payroll draft berhasil dibuat.') }
     setHrPayrollSaving(false)
   }
+  async function saveEmployeeCompensation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !workspace || !['owner','admin','finance'].includes(currentRole) || hrPayrollSaving) return
+    const salary = Number(compensationForm.base_salary)
+    if (!compensationForm.employee_id || !Number.isFinite(salary) || salary < 0 || !compensationForm.effective_from) {
+      setNotice('Pilih pegawai, masukkan gaji pokok yang valid, dan tentukan tanggal berlaku.')
+      return
+    }
+    setHrPayrollSaving(true); setNotice('')
+    const { error } = await supabase.rpc('set_workspace_employee_compensation', {
+      target_workspace: workspace.id,
+      target_employee: compensationForm.employee_id,
+      p_base_salary: salary,
+      p_effective_from: compensationForm.effective_from,
+      p_notes: compensationForm.notes.trim() || null,
+    })
+    if (error) setNotice(error.message)
+    else {
+      setCompensationForm({ employee_id:'', base_salary:'0', effective_from:localDateValue(new Date()), notes:'' })
+      await loadData()
+      setNotice('Riwayat kompensasi berhasil disimpan.')
+    }
+    setHrPayrollSaving(false)
+  }
+
   async function addHrPayrollEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!supabase || !workspace || !['owner','admin','finance'].includes(currentRole) || hrPayrollSaving) return
@@ -876,6 +902,10 @@ export default function App() {
         </section>
       </>}
       {page === 'payroll' && <>
+         <section className="panel products-panel"><div className="panel-head"><div><h2>Data kompensasi pegawai</h2><p>Kelola gaji pokok dan tanggal mulai berlakunya. Riwayat kompensasi disimpan terpisah dari data HRD.</p></div></div>
+           {payrollEmployees.length===0?<div className="empty-state">Belum ada pegawai yang dapat diproses. Minta HRD menambahkan data pegawai terlebih dahulu.</div>:<form className="expense-form" onSubmit={saveEmployeeCompensation}><label>Pegawai<select required value={compensationForm.employee_id} onChange={e=>setCompensationForm({...compensationForm,employee_id:e.target.value})}><option value="">Pilih pegawai</option>{payrollEmployees.map(e=><option key={e.employee_id} value={e.employee_id}>{e.employee_code} — {e.full_name}</option>)}</select></label><label>Gaji pokok (Rp)<input required type="number" min="0" step="1" value={compensationForm.base_salary} onChange={e=>setCompensationForm({...compensationForm,base_salary:e.target.value})}/></label><label>Berlaku mulai<input required type="date" value={compensationForm.effective_from} onChange={e=>setCompensationForm({...compensationForm,effective_from:e.target.value})}/></label><label>Catatan<input value={compensationForm.notes} onChange={e=>setCompensationForm({...compensationForm,notes:e.target.value})} placeholder="Opsional"/></label><button className="primary-btn" disabled={hrPayrollSaving}>{hrPayrollSaving?'Menyimpan...':'Simpan kompensasi'}</button></form>}
+         </section>
+
         <section className="panel products-panel"><div className="panel-head"><div><h2>Periode penggajian</h2><p>Buat periode payroll dan kelola catatan gaji per pegawai. Semua nominal dimasukkan manual; belum ada rumus pajak, BPJS, THR, atau lembur otomatis.</p></div><span className="role-pill">{hrPayrollPeriods.length} PERIODE</span></div>
           <form className="expense-form" onSubmit={createHrPayrollPeriod}><label>Kode periode<input required value={hrPayrollPeriodForm.period_code} onChange={e=>setHrPayrollPeriodForm({...hrPayrollPeriodForm,period_code:e.target.value})} placeholder="2026-12" maxLength={30}/></label><label>Tanggal mulai<input required type="date" value={hrPayrollPeriodForm.period_start} onChange={e=>setHrPayrollPeriodForm({...hrPayrollPeriodForm,period_start:e.target.value})}/></label><label>Tanggal selesai<input required type="date" min={hrPayrollPeriodForm.period_start} value={hrPayrollPeriodForm.period_end} onChange={e=>setHrPayrollPeriodForm({...hrPayrollPeriodForm,period_end:e.target.value})}/></label><label>Catatan<input value={hrPayrollPeriodForm.notes} onChange={e=>setHrPayrollPeriodForm({...hrPayrollPeriodForm,notes:e.target.value})} placeholder="Opsional"/></label><button className="primary-btn" disabled={hrPayrollSaving}>{hrPayrollSaving?'Menyimpan...':'Buat periode draft'}</button></form>
           {hrPayrollPeriods.length===0?<div className="empty-state">Belum ada periode payroll. Buat periode untuk mulai mencatat penggajian.</div>:<div className="table-wrap"><table><thead><tr><th>KODE PERIODE</th><th>RENTANG TANGGAL</th><th>STATUS</th><th>CATATAN</th></tr></thead><tbody>{hrPayrollPeriods.map(period=><tr key={period.id}><td><b>{period.period_code}</b></td><td>{new Date(period.period_start+'T00:00:00').toLocaleDateString('id-ID')} — {new Date(period.period_end+'T00:00:00').toLocaleDateString('id-ID')}</td><td><span className="status-chip">{({draft:'Draft',review:'Ditinjau',approved:'Disetujui',paid:'Dibayar',void:'Dibatalkan'} as Record<string,string>)[period.status]}</span></td><td>{period.notes||'—'}</td></tr>)}</tbody></table></div>}
