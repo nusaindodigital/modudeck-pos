@@ -22,7 +22,7 @@ This matrix describes frontend navigation and visibility. PostgreSQL RLS policie
 | Read payroll lifecycle audit | Yes | Yes | No | Yes | No | No |
 | Read payroll component breakdown and print paid payslip | Yes | Yes | No | Yes | No | No |
 | Manage Draft payroll components (totals must reconcile) | Yes | Yes | No | Yes | No | No |
-| Accounting, journal views and payroll account mapping | Yes | Yes | No | No | No | No |
+| Accounting, journal views, general ledger, trial balance, balance sheet, profit and loss, and payroll account mapping | Yes | Yes | No | No | No | No |
 | Activity audit | Yes | Yes | No | No | No | No |
 | Workspace settings view | Yes | Yes | No | No | No | No |
 | Change workspace identity and branding | Yes | No | No | No | No | No |
