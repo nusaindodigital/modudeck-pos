@@ -21,9 +21,8 @@ begin
     raise exception 'FAIL: balance report must enforce Owner/Admin, posted-only journals, and date range.';
   end if;
 
-  v_posted_filter_count := (
-    length(v_def)-length(replace(v_def,'filter (where je.id is not null',''))
-  ) / length('filter (where je.id is not null');
+  select count(*) into v_posted_filter_count
+  from regexp_matches(v_def, 'je\\.id\\s+is\\s+not\\s+null', 'g');
   if v_posted_filter_count <> 6 then
     raise exception 'FAIL: all six opening/period/closing debit-credit aggregates must exclude unmatched non-posted journal rows; found % filters.',v_posted_filter_count;
   end if;
