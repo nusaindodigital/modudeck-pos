@@ -1,6 +1,7 @@
 -- MODUDECK POS: role-boundary regression for Owner/Admin/Cashier/Warehouse.
 -- Uses existing memberships and synthetic records; all writes are rolled back.
--- Requires migrations 020 and 021. Dedicated test DB only.
+-- Requires migrations 020, 021, and 022. Dedicated test DB only.
+-- Fixtures are prepared as DB owner, then RLS is exercised as authenticated.
 
 begin;
 
@@ -10,8 +11,7 @@ declare
   v_owner uuid;
   v_shift_id uuid;
   v_member record;
-  v_role_count integer;
-  v_opening_actor uuid;
+  v_members jsonb;
 begin
   select m.workspace_id,m.user_id into v_workspace,v_owner
   from public.memberships m
@@ -23,8 +23,16 @@ begin
     raise exception 'TEST BLOCKED: owner membership fixture is required.';
   end if;
 
-  -- Reuse an existing open shift for checkout role-gate tests. If none exists,
-  -- create one synthetic shift as Owner; the transaction rollback removes it.
+  select coalesce(jsonb_agg(jsonb_build_object('user_id',m.user_id,'role',m.role) order by m.role,m.user_id),'[]'::jsonb)
+  into v_members
+  from public.memberships m
+  where m.workspace_id=v_workspace and m.role in ('owner','admin','cashier','warehouse');
+
+  if jsonb_array_length(v_members)=0 then
+    raise exception 'TEST BLOCKED: role membership fixtures are required.';
+  end if;
+
+  -- Reuse an existing open shift, or create one as Owner before RLS testing.
   select id into v_shift_id
   from public.cash_shifts
   where workspace_id=v_workspace and status='open'
@@ -39,10 +47,10 @@ begin
     returning id into v_shift_id;
   end if;
 
+  execute 'set local role authenticated';
+
   for v_member in
-    select m.user_id,m.role from public.memberships m
-    where m.workspace_id=v_workspace
-      and m.role in ('owner','admin','cashier','warehouse')
+    select x.user_id,x.role from jsonb_to_recordset(v_members) as x(user_id uuid, role text)
   loop
     perform set_config('request.jwt.claim.sub',v_member.user_id::text,true);
     perform set_config('request.jwt.claims',
@@ -106,11 +114,7 @@ begin
     raise exception 'FAIL: cash-shift insert policy does not declare the authorized operator roles.';
   end if;
 
-  select count(*) into v_role_count
-  from public.memberships
-  where workspace_id=v_workspace and role in ('owner','admin','cashier','warehouse');
-
-  raise notice 'PASS: role boundary checked for % existing workspace memberships. Owner/Admin/Cashier may record expenses and checkout; Warehouse is denied; Warehouse shift opening is denied when a Warehouse fixture exists.',v_role_count;
+  raise notice 'PASS: role boundary checked for % existing workspace memberships. Owner/Admin/Cashier may record expenses and checkout; Warehouse is denied.',jsonb_array_length(v_members);
 end
 $role_test$;
 
