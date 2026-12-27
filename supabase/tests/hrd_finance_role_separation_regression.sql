@@ -23,9 +23,20 @@ begin
     raise exception 'FAIL: salary must not remain on hr_employees where HRD can read it.';
   end if;
 
-  foreach v_table in array array[
-    'hr_employee_compensation','hr_payroll_periods','hr_payroll_entries','hr_payroll_items'
-  ] loop
+  -- Compensation is readable by Finance but writable only through its guarded RPC.
+  select count(*) into v_policy_count
+  from pg_policies
+  where schemaname='public' and tablename='hr_employee_compensation'
+    and cmd='SELECT' and coalesce(qual,'') like '%is_workspace_finance%';
+  if v_policy_count <> 1
+     or has_table_privilege('authenticated','public.hr_employee_compensation','INSERT')
+     or has_table_privilege('authenticated','public.hr_employee_compensation','UPDATE')
+     or has_table_privilege('authenticated','public.hr_employee_compensation','DELETE') then
+    raise exception 'FAIL: compensation must be Finance-readable and writable only through the guarded RPC.';
+  end if;
+
+  -- Payroll tables use one permissive ALL policy each; permissive policies are OR-combined.
+  foreach v_table in array array['hr_payroll_periods','hr_payroll_entries','hr_payroll_items'] loop
     select c.relrowsecurity into v_rls
     from pg_class c join pg_namespace n on n.oid=c.relnamespace
     where n.nspname='public' and c.relname=v_table;
@@ -33,29 +44,34 @@ begin
       raise exception 'FAIL: % must have RLS enabled.',v_table;
     end if;
     select count(*) into v_policy_count
-    from pg_policies where schemaname='public' and tablename=v_table;
-    select coalesce(string_agg(coalesce(qual,'') || ' ' || coalesce(with_check,''),' '),'')
-      into v_policy
-    from pg_policies where schemaname='public' and tablename=v_table;
-    if v_policy_count <> 4 or v_policy not like '%is_workspace_finance%' then
-      raise exception 'FAIL: % must have four finance-gated CRUD policies; found %, policy text %.',
-        v_table,v_policy_count,v_policy;
+    from pg_policies
+    where schemaname='public' and tablename=v_table
+      and cmd='ALL'
+      and coalesce(qual,'') like '%is_workspace_finance%'
+      and coalesce(with_check,'') like '%is_workspace_finance%';
+    if v_policy_count <> 1 then
+      raise exception 'FAIL: % must have exactly one Finance-gated ALL policy.',v_table;
     end if;
   end loop;
 
-  foreach v_table in array array['hr_employees','hr_attendance','hr_leave_requests','hr_overtime'] loop
+  -- Employee master has separate command policies; operational HR tables use one ALL policy.
+  select count(*) into v_policy_count
+  from pg_policies
+  where schemaname='public' and tablename='hr_employees'
+    and (coalesce(qual,'') like '%is_workspace_hrd%' or coalesce(with_check,'') like '%is_workspace_hrd%');
+  if v_policy_count <> 4 then
+    raise exception 'FAIL: employee master must have four HRD-gated CRUD policies.';
+  end if;
+
+  foreach v_table in array array['hr_attendance','hr_leave_requests','hr_overtime'] loop
     select count(*) into v_policy_count
     from pg_policies
     where schemaname='public' and tablename=v_table
+      and cmd='ALL'
       and coalesce(qual,'') like '%is_workspace_hrd%'
       and coalesce(with_check,'') like '%is_workspace_hrd%';
-    if v_policy_count <> 4 and v_table <> 'hr_employees' then
-      -- Employee master uses four command-specific policies, operational tables use one ALL policy.
-      if v_policy_count <> 1 then
-        raise exception 'FAIL: % must have HRD-gated RLS policies.',v_table;
-      end if;
-    elsif v_table = 'hr_employees' and v_policy_count <> 4 then
-      raise exception 'FAIL: hr_employees must have four HRD-gated CRUD policies.';
+    if v_policy_count <> 1 then
+      raise exception 'FAIL: % must have exactly one HRD-gated ALL policy.',v_table;
     end if;
   end loop;
 
