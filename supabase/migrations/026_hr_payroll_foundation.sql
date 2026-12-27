@@ -52,6 +52,7 @@ create table if not exists public.hr_payroll_entries (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint hr_payroll_entry_period_employee_unique unique (payroll_period_id,employee_id),
+  constraint hr_payroll_entry_workspace_id_unique unique (workspace_id,id),
   constraint hr_payroll_entry_period_workspace_fk foreign key (workspace_id,payroll_period_id)
     references public.hr_payroll_periods(workspace_id,id) on delete cascade,
   constraint hr_payroll_entry_employee_workspace_fk foreign key (workspace_id,employee_id)
