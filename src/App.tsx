@@ -24,6 +24,10 @@ type Account = { id: string; code: string; name: string; account_type: 'asset'|'
 type JournalEntry = { id: string; entry_no: string; entry_date: string; description: string; source_type: string|null; status: 'draft'|'posted'|'reversed'; created_at: string }
 type AccountingBalance = { account_id:string; account_code:string; account_name:string; account_type:Account['account_type']; normal_balance:Account['normal_balance']; opening_debit:number; opening_credit:number; period_debit:number; period_credit:number; closing_debit:number; closing_credit:number }
 type GeneralLedgerLine = { entry_date:string; entry_no:string; journal_description:string; source_type:string|null; line_description:string|null; debit:number; credit:number; running_balance:number }
+type AccountingPeriod = { id:string; period_code:string; period_start:string; period_end:string; status:'open'|'closed'; notes:string|null; created_at:string; closed_at:string|null }
+type BankReconciliation = { id:string; account_id:string; period_start:string; period_end:string; statement_opening_balance:number; statement_closing_balance:number; status:'draft'|'reconciled'; created_at:string; reconciled_at:string|null }
+type BankStatementLine = { id:string; transaction_date:string; description:string; reference:string|null; statement_debit:number; statement_credit:number; matched_journal_line_id:string|null }
+type BankReconciliationCandidate = { journal_line_id:string; entry_date:string; entry_no:string; description:string; debit:number; credit:number; is_matched:boolean }
 type PayrollAccountingSetting = { workspace_id:string; payroll_payable_account_id:string }
 type PayrollAccountingMapping = { id:string; item_type:'earning'|'deduction'; item_code:string; account_id:string }
 type HrEmployee = { id: string; employee_code: string; full_name: string; email: string|null; phone: string|null; department: string|null; position: string|null; employment_status: 'active'|'inactive'|'resigned'; hire_date: string|null; notes: string|null }
@@ -114,6 +118,20 @@ export default function App() {
   const [selectedLedgerAccountId, setSelectedLedgerAccountId] = useState('')
   const [generalLedgerLines, setGeneralLedgerLines] = useState<GeneralLedgerLine[]>([])
   const [generalLedgerLoading, setGeneralLedgerLoading] = useState(false)
+  const [accountingPeriods, setAccountingPeriods] = useState<AccountingPeriod[]>([])
+  const [accountingPeriodForm, setAccountingPeriodForm] = useState({period_code:monthStartValue().slice(0,7),period_start:monthStartValue(),period_end:localDateValue(new Date()),notes:''})
+  const [periodActionReason, setPeriodActionReason] = useState('')
+  const [periodSaving, setPeriodSaving] = useState(false)
+  const [bankReconciliations, setBankReconciliations] = useState<BankReconciliation[]>([])
+  const [selectedBankReconciliationId, setSelectedBankReconciliationId] = useState('')
+  const [bankStatementLines, setBankStatementLines] = useState<BankStatementLine[]>([])
+  const [bankReconciliationCandidates, setBankReconciliationCandidates] = useState<BankReconciliationCandidate[]>([])
+  const [bankCandidateSelection, setBankCandidateSelection] = useState<Record<string,string>>({})
+  const [bankReconciliationForm, setBankReconciliationForm] = useState({account_id:'',period_start:monthStartValue(),period_end:localDateValue(new Date()),opening_balance:'0',closing_balance:'0'})
+  const [bankStatementForm, setBankStatementForm] = useState({transaction_date:localDateValue(new Date()),description:'',reference:'',debit:'0',credit:'0'})
+  const [bankReconciliationSaving, setBankReconciliationSaving] = useState(false)
+  const [bankLineSaving, setBankLineSaving] = useState(false)
+  const [bankReopenReason, setBankReopenReason] = useState('')
   const [payrollAccountingSetting, setPayrollAccountingSetting] = useState<PayrollAccountingSetting|null>(null)
   const [payrollAccountingMappings, setPayrollAccountingMappings] = useState<PayrollAccountingMapping[]>([])
   const [payrollAccountingForm, setPayrollAccountingForm] = useState({item_type:'earning' as 'earning'|'deduction',item_code:'',account_id:''})
@@ -245,7 +263,7 @@ export default function App() {
     const endExclusive = new Date(reportEnd + 'T00:00:00')
     endExclusive.setDate(endExclusive.getDate() + 1)
     let salesQuery = supabase.from('sales').select('id,invoice_no,subtotal,discount,total,payment_method,paid_amount,change_amount,created_at,status,void_reason').eq('workspace_id', workspace.id).gte('created_at', new Date(reportStart + 'T00:00:00').toISOString()).lt('created_at', endExclusive.toISOString()).order('created_at', { ascending: false }).limit(5000)
-    const [p, m, s, active, shiftRows, expenseRows, auditRows, accountsResult, journalResult] = await Promise.all([
+    const [p, m, s, active, shiftRows, expenseRows, auditRows, accountsResult, journalResult, periodsResult, bankReconciliationsResult] = await Promise.all([
       supabase.from('products').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }),
       supabase.from('memberships').select('id,role,user_id,created_at').eq('workspace_id', workspace.id).order('created_at'),
       salesQuery,
@@ -254,7 +272,9 @@ export default function App() {
       supabase.from('expenses').select('id,category,description,amount,payment_method,expense_date,created_at,shift_id,status,void_reason').eq('workspace_id', workspace.id).gte('expense_date',reportStart).lte('expense_date',reportEnd).order('expense_date',{ascending:false}).limit(5000),
       supabase.from('activity_audit_log').select('id,table_name,record_id,action,actor_id,actor_name_snapshot,occurred_at,old_data,new_data').eq('workspace_id',workspace.id).order('occurred_at',{ascending:false}).limit(300),
       supabase.from('chart_of_accounts').select('id,code,name,account_type,normal_balance,is_system,is_active').eq('workspace_id',workspace.id).order('code'),
-      supabase.from('journal_entries').select('id,entry_no,entry_date,description,source_type,status,created_at').eq('workspace_id',workspace.id).order('entry_date',{ascending:false}).limit(100)
+      supabase.from('journal_entries').select('id,entry_no,entry_date,description,source_type,status,created_at').eq('workspace_id',workspace.id).order('entry_date',{ascending:false}).limit(100),
+      supabase.from('accounting_periods').select('id,period_code,period_start,period_end,status,notes,created_at,closed_at').eq('workspace_id',workspace.id).order('period_start',{ascending:false}).limit(100),
+      supabase.from('accounting_bank_reconciliations').select('id,account_id,period_start,period_end,statement_opening_balance,statement_closing_balance,status,created_at,reconciled_at').eq('workspace_id',workspace.id).order('period_end',{ascending:false}).limit(100)
     ])
     if (p.error) setNotice(p.error.message)
     else setProducts((p.data || []) as Product[])
@@ -262,6 +282,13 @@ export default function App() {
     else if (accountsResult.error.code !== '42P01' && accountsResult.error.code !== '42501') setNotice(accountsResult.error.message)
     if (!journalResult.error) setJournalEntries((journalResult.data || []) as JournalEntry[])
     else if (journalResult.error.code !== '42P01' && journalResult.error.code !== '42501') setNotice(journalResult.error.message)
+    if (!periodsResult.error) setAccountingPeriods((periodsResult.data||[]) as AccountingPeriod[])
+    else if (!['42P01','42501'].includes(periodsResult.error.code||'')) setNotice(periodsResult.error.message)
+    if (!bankReconciliationsResult.error) {
+      const rows=(bankReconciliationsResult.data||[]) as BankReconciliation[]
+      setBankReconciliations(rows)
+      setSelectedBankReconciliationId(current=>current&&rows.some(row=>row.id===current)?current:(rows.find(row=>row.status==='draft')?.id||rows[0]?.id||''))
+    } else if (!['42P01','42501'].includes(bankReconciliationsResult.error.code||'')) setNotice(bankReconciliationsResult.error.message)
     const accountingReportResult = await supabase.rpc('get_workspace_accounting_balances', { p_workspace_id:workspace.id, p_date_from:reportStart, p_date_to:reportEnd })
     if (!accountingReportResult.error) {
       const balances = (accountingReportResult.data || []) as AccountingBalance[]
@@ -368,6 +395,23 @@ export default function App() {
       })
     return () => { cancelled = true }
   }, [workspace,page,selectedLedgerAccountId,reportStart,reportEnd])
+  useEffect(() => {
+    if (!supabase || !workspace || page !== 'accounting' || !selectedBankReconciliationId) {
+      setBankStatementLines([]); setBankReconciliationCandidates([]); return
+    }
+    let cancelled=false
+    void Promise.all([
+      supabase.from('accounting_bank_statement_lines').select('id,transaction_date,description,reference,statement_debit,statement_credit,matched_journal_line_id').eq('workspace_id',workspace.id).eq('reconciliation_id',selectedBankReconciliationId).order('transaction_date'),
+      supabase.rpc('get_workspace_bank_reconciliation_candidates',{p_workspace_id:workspace.id,p_reconciliation_id:selectedBankReconciliationId})
+    ]).then(([lines,candidates])=>{
+      if(cancelled)return
+      if(lines.error)setNotice('Mutasi rekening koran gagal dimuat: '+lines.error.message)
+      else setBankStatementLines((lines.data||[]) as BankStatementLine[])
+      if(candidates.error)setNotice('Kandidat buku besar gagal dimuat: '+candidates.error.message)
+      else setBankReconciliationCandidates((candidates.data||[]) as BankReconciliationCandidate[])
+    })
+    return ()=>{cancelled=true}
+  },[workspace,page,selectedBankReconciliationId,bankReconciliations])
 
   async function openShift() {
     if (!supabase || !workspace || activeShift) return
