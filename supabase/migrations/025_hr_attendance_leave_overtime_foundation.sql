@@ -1,7 +1,53 @@
 -- MODUDECK POS 025: tenant-scoped HR attendance, leave and overtime foundations.
 -- Owner/admin-only until dedicated HRD and approval roles are introduced.
 begin;
-alter table public.hr_employees add constraint hr_employees_workspace_id_unique unique (workspace_id,id);
+
+-- The composite FK below requires a unique key on (workspace_id,id).
+-- Earlier executions may already have created it. Check the actual key columns,
+-- not merely the constraint name, so this migration is safe to re-run.
+do $hr_employee_workspace_key$
+declare
+  v_workspace_attnum smallint;
+  v_employee_id_attnum smallint;
+  v_has_key boolean;
+begin
+  select attnum into v_workspace_attnum
+  from pg_attribute
+  where attrelid = 'public.hr_employees'::regclass
+    and attname = 'workspace_id' and not attisdropped;
+
+  select attnum into v_employee_id_attnum
+  from pg_attribute
+  where attrelid = 'public.hr_employees'::regclass
+    and attname = 'id' and not attisdropped;
+
+  if v_workspace_attnum is null or v_employee_id_attnum is null then
+    raise exception 'HR employee table is missing workspace_id or id.';
+  end if;
+
+  select exists (
+    select 1
+    from pg_constraint c
+    where c.conrelid = 'public.hr_employees'::regclass
+      and c.contype = 'u'
+      and c.conkey = array[v_workspace_attnum, v_employee_id_attnum]::smallint[]
+  ) into v_has_key;
+
+  if not v_has_key then
+    if exists (
+      select 1 from pg_constraint
+      where conrelid = 'public.hr_employees'::regclass
+        and conname = 'hr_employees_workspace_id_unique'
+    ) then
+      raise exception 'Constraint hr_employees_workspace_id_unique exists with an unexpected definition.';
+    end if;
+
+    alter table public.hr_employees
+      add constraint hr_employees_workspace_id_unique unique (workspace_id,id);
+  end if;
+end
+$hr_employee_workspace_key$;
+
 create table if not exists public.hr_attendance (
  id uuid primary key default gen_random_uuid(),
  workspace_id uuid not null references public.workspaces(id) on delete cascade,
