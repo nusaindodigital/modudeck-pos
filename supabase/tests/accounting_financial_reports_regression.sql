@@ -14,7 +14,7 @@ begin
 
   select lower(pg_get_functiondef(v_balances)) into v_def;
   if position('is_workspace_admin' in v_def)=0
-     or position('je.status = ''posted''' in v_def)=0
+     or position('je.status=''posted''' in v_def)=0
      or position('p_date_from' in v_def)=0
      or position('p_date_to' in v_def)=0 then
     raise exception 'FAIL: balance report must enforce Owner/Admin, posted-only journals, and date range.';
@@ -22,9 +22,9 @@ begin
 
   select lower(pg_get_functiondef(v_ledger)) into v_def;
   if position('is_workspace_admin' in v_def)=0
-     or position('je.status = ''posted''' in v_def)=0
-     or position('jl.workspace_id = p_workspace_id' in v_def)=0
-     or position('jl.account_id = p_account_id' in v_def)=0
+     or position('je.status=''posted''' in v_def)=0
+     or position('jl.workspace_id=p_workspace_id' in v_def)=0
+     or position('jl.account_id=p_account_id' in v_def)=0
      or position('running_balance' in v_def)=0 then
     raise exception 'FAIL: general ledger must enforce tenant/account scope, posted-only journals and running balance.';
   end if;
