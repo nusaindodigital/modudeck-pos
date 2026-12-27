@@ -280,6 +280,7 @@ set search_path = ''
 as $
 declare
   result_id uuid;
+  next_effective_from date;
 begin
   if not public.is_workspace_finance(target_workspace) then
     raise exception 'Hanya Owner, Admin, atau Finance yang dapat mengelola kompensasi.';
@@ -297,6 +298,12 @@ begin
     raise exception 'Pegawai tidak ditemukan pada workspace ini.';
   end if;
 
+  select min(ec.effective_from) into next_effective_from
+  from public.hr_employee_compensation ec
+  where ec.workspace_id = target_workspace
+    and ec.employee_id = target_employee
+    and ec.effective_from > p_effective_from;
+
   update public.hr_employee_compensation
   set effective_to = p_effective_from - 1
   where workspace_id = target_workspace
@@ -307,12 +314,13 @@ begin
   insert into public.hr_employee_compensation
     (workspace_id, employee_id, base_salary, effective_from, effective_to, notes, created_by)
   values
-    (target_workspace, target_employee, p_base_salary, p_effective_from, null,
+    (target_workspace, target_employee, p_base_salary, p_effective_from,
+     case when next_effective_from is null then null else next_effective_from - 1 end,
      nullif(trim(coalesce(p_notes, '')), ''), auth.uid())
   on conflict (workspace_id, employee_id, effective_from)
   do update set
     base_salary = excluded.base_salary,
-    effective_to = null,
+    effective_to = excluded.effective_to,
     notes = excluded.notes,
     created_by = excluded.created_by
   returning id into result_id;
