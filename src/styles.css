@@ -562,3 +562,18 @@ button,input,select,textarea{font-size:inherit}
     flex: 1 0 auto;
   }
 }
+
+
+/* Keep large Rupiah values inside dashboard and report statistic cards. */
+.app-shell .stat-card {
+  container-type: inline-size;
+}
+.app-shell .stat-card > strong {
+  display: block;
+  max-width: 100%;
+  font-size: clamp(14px, 10cqi, 26px);
+  line-height: 1.2;
+  letter-spacing: -0.45px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
