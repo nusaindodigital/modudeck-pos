@@ -76,6 +76,31 @@ join public.chart_of_accounts coa
 where length(trim(e.category)) between 1 and 120 and coa.is_active
 on conflict (workspace_id,category_key) do nothing;
 
+-- New workspaces receive payment mappings after the existing COA seed trigger runs.
+create or replace function public.seed_workspace_accounting_mappings()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  insert into public.accounting_payment_mappings(workspace_id,payment_method,account_id)
+  select new.id, pm.payment_method, coa.id
+  from (values ('cash','1001'),('qris','1002'),('transfer','1002'),('debit','1002')) as pm(payment_method,account_code)
+  join public.chart_of_accounts coa
+    on coa.workspace_id=new.id and coa.code=pm.account_code
+    and coa.account_type='asset' and coa.is_active
+  on conflict (workspace_id,payment_method) do nothing;
+
+  return new;
+end;
+$;
+
+drop trigger if exists seed_workspace_accounting_mappings_after_coa on public.workspaces;
+create trigger seed_workspace_accounting_mappings_after_coa
+  after insert on public.workspaces
+  for each row execute function public.seed_workspace_accounting_mappings();
+
 create or replace function public.post_sale_journal(p_sale_id uuid)
 returns uuid
 language plpgsql
