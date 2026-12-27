@@ -5,6 +5,7 @@ declare
   v_balances regprocedure;
   v_ledger regprocedure;
   v_def text;
+  v_posted_filter_count integer;
 begin
   v_balances := to_regprocedure('public.get_workspace_accounting_balances(uuid,date,date)');
   v_ledger := to_regprocedure('public.get_workspace_general_ledger(uuid,uuid,date,date)');
@@ -18,6 +19,13 @@ begin
      or position('p_date_from' in v_def)=0
      or position('p_date_to' in v_def)=0 then
     raise exception 'FAIL: balance report must enforce Owner/Admin, posted-only journals, and date range.';
+  end if;
+
+  v_posted_filter_count := (
+    length(v_def)-length(replace(v_def,'filter (where je.id is not null',''))
+  ) / length('filter (where je.id is not null');
+  if v_posted_filter_count <> 6 then
+    raise exception 'FAIL: all six opening/period/closing debit-credit aggregates must exclude unmatched non-posted journal rows; found % filters.',v_posted_filter_count;
   end if;
 
   select lower(pg_get_functiondef(v_ledger)) into v_def;
@@ -36,6 +44,6 @@ begin
     raise exception 'FAIL: accounting report RPC grants are incorrect.';
   end if;
 
-  raise notice 'PASS: accounting report RPCs exist, enforce Owner/Admin and tenant/date/account scope, include posted-only running balances, and restrict execution to authenticated users.';
+  raise notice 'PASS: accounting report RPCs enforce Owner/Admin and tenant/date/account scope; all six balance aggregates exclude draft/reversed source rows; ledger is posted-only; execution is authenticated-only.';
 end
 $report_audit$;
