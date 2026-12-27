@@ -180,16 +180,15 @@ export default function App() {
       const datePoints=dayGap===0?25:dayGap===1?20:dayGap<=3?12:dayGap<=7?5:0
       if(dayGap===0)reasons.push('Tanggal sama')
       else if(dayGap<=7)reasons.push('Selisih tanggal '+dayGap+' hari')
-      const searchable=normalizeBankMatchText(candidate.entry_no+' '+candidate.description)
-      const normalizedReference=normalizeBankMatchText(line.reference||'')
-      const exactReference=normalizedReference.length>0&&searchable.includes(normalizedReference)
-      const refOverlap=referenceTokens.length?referenceTokens.filter(t=>searchable.includes(t)).length/referenceTokens.length:0
+      const searchableTokens=new Set(bankMatchTokens(candidate.entry_no+' '+candidate.description))
+      const exactReference=referenceTokens.length>0&&referenceTokens.every(token=>searchableTokens.has(token))
+      const refOverlap=referenceTokens.length?referenceTokens.filter(token=>searchableTokens.has(token)).length/referenceTokens.length:0
       const refPoints=exactReference?35:Math.round(refOverlap*20)
       if(exactReference)reasons.push('Referensi cocok')
       else if(refOverlap>0)reasons.push('Referensi mirip')
-      const journalTokens=bankMatchTokens(candidate.description)
-      const descriptionOverlap=descriptionTokens.length&&journalTokens.length
-        ? descriptionTokens.filter(t=>journalTokens.includes(t)).length/Math.max(descriptionTokens.length,journalTokens.length):0
+      const journalTokens=new Set(bankMatchTokens(candidate.description))
+      const descriptionOverlap=descriptionTokens.length&&journalTokens.size
+        ? descriptionTokens.filter(token=>journalTokens.has(token)).length/Math.max(descriptionTokens.length,journalTokens.size):0
       const descriptionPoints=Math.round(descriptionOverlap*20)
       if(descriptionOverlap>=0.75)reasons.push('Keterangan sangat mirip')
       else if(descriptionOverlap>=0.35)reasons.push('Keterangan mirip')
