@@ -66,7 +66,7 @@ begin
     where x.item_type not in ('earning','deduction')
       or nullif(trim(x.item_code),'') is null
       or nullif(trim(x.item_label),'') is null
-      or x.amount is null or x.amount <= 0
+      or x.amount is null or x.amount <= 0 or x.amount <> round(x.amount,2)
       or coalesce(x.source,'manual') not in ('manual','attendance','overtime','statutory','system')
   ) then
     raise exception 'Ada komponen dengan jenis, kode, nama, sumber, atau nominal yang tidak valid.';
