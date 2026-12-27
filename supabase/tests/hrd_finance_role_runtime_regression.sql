@@ -274,11 +274,13 @@ begin
     jsonb_build_object('sub',v_owner::text,'role','authenticated')::text,true);
   execute 'set local role authenticated';
   perform public.mark_workspace_payroll_period_paid(v_workspace,v_period);
-  select count(*),min(journal_entry_id) into v_count,v_journal from public.hr_payroll_periods
+  select count(*) into v_count from public.hr_payroll_periods
   where workspace_id=v_workspace and id=v_period and status='paid'
     and reviewed_by=v_finance_user and approved_by=v_hrd_user and paid_by=v_owner
     and journal_entry_id is not null;
-  if v_count <> 1 or v_journal is null then raise exception 'FAIL: payroll maker-checker payment metadata or journal link is invalid.'; end if;
+  if v_count <> 1 then raise exception 'FAIL: payroll maker-checker payment metadata or journal link is invalid.'; end if;
+  select journal_entry_id into v_journal from public.hr_payroll_periods
+  where workspace_id=v_workspace and id=v_period;
 
   select count(*) into v_count from public.journal_entries
   where workspace_id=v_workspace and id=v_journal and source_type='payroll'
