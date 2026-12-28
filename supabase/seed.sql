@@ -2,6 +2,9 @@
 -- Supabase CLI runs this only against the ephemeral local database.
 begin;
 
+-- Mark fixture setup as trusted local service-role work for membership guards.
+select set_config('request.jwt.claim.role','service_role',true);
+
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
   raw_app_meta_data, raw_user_meta_data, created_at, updated_at
