@@ -50,14 +50,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes postgresql-client
 
-      - name: Bootstrap the disposable database
-        run: |
-          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/schema.sql
-          for migration in supabase/migrations/0{02..19}_*.sql; do
-            echo "Applying bootstrap migration: $migration"
-            psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file "$migration"
-          done
-
+      # Supabase CLI applies every migration in version order during startup.
+      # Migration 001 creates the base schema; later migrations build on it.
       - name: Apply additive shift access hardening migration to test database
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/020_shift_close_rpc_only.sql
