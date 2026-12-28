@@ -2,9 +2,9 @@
 -- Supabase CLI executes this only against the ephemeral local CI database.
 begin;
 
--- auth.role() reads the JWT claims JSON. Mark fixture bootstrap as trusted
--- service-role work so the membership guard accepts trigger-created memberships.
-select set_config('request.jwt.claims','{"role":"service_role","sub":""}',true);
+-- auth.role() reads the JWT claims JSON. Omit sub entirely so auth.uid()
+-- remains NULL while the membership guard recognizes trusted service-role work.
+select set_config('request.jwt.claims','{"role":"service_role"}',true);
 select set_config('request.jwt.claim.role','service_role',true);
 
 insert into auth.users (
