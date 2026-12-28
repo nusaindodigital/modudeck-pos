@@ -1,6 +1,6 @@
 -- MODUDECK POS 035: serialize journal mutations with bank reconciliation finalization.
--- The reconciliation row is the synchronization point: writers take FOR SHARE;
--- finalization/reopen take FOR UPDATE. This closes the draft-read/finalize race.
+-- Every matching reconciliation row is share-locked by writers; finalization/reopen
+-- takes FOR UPDATE. Lock all rows, not only an arbitrary first match.
 begin;
 
 create or replace function public.guard_closed_accounting_period_journal()
@@ -9,7 +9,6 @@ as $$
 declare
   v_entry_date date;
   v_period_status text;
-  v_reconciliation_status text;
 begin
   if tg_table_name='journal_entries' then
     if tg_op in ('UPDATE','DELETE') then
@@ -22,18 +21,26 @@ begin
         raise exception 'Periode akuntansi asal sudah ditutup. Jurnal tidak dapat dipindahkan atau diubah.';
       end if;
 
-      -- Lock every matching reconciliation, including draft rows. Finalization
-      -- takes FOR UPDATE on the same row and must wait for this writer to finish.
-      v_reconciliation_status:=null;
-      select r.status into v_reconciliation_status
+      -- A journal header can contain lines for multiple bank accounts. Lock
+      -- every overlapping reconciliation row to serialize all affected ledgers.
+      perform r.id
       from public.journal_lines jl
       join public.accounting_bank_reconciliations r
         on r.workspace_id=jl.workspace_id and r.account_id=jl.account_id
       where jl.workspace_id=old.workspace_id
         and jl.journal_entry_id=old.id
         and old.entry_date between r.period_start and r.period_end
-      limit 1 for share of r;
-      if v_reconciliation_status='reconciled' then
+      for share of r;
+      if exists (
+        select 1
+        from public.journal_lines jl
+        join public.accounting_bank_reconciliations r
+          on r.workspace_id=jl.workspace_id and r.account_id=jl.account_id
+        where jl.workspace_id=old.workspace_id
+          and jl.journal_entry_id=old.id
+          and old.entry_date between r.period_start and r.period_end
+          and r.status='reconciled'
+      ) then
         raise exception 'Jurnal terkait rekonsiliasi bank final. Buka kembali rekonsiliasi terlebih dahulu.';
       end if;
     end if;
@@ -49,19 +56,27 @@ begin
         raise exception 'Periode akuntansi sudah ditutup. Jurnal pada periode ini tidak dapat diubah.';
       end if;
 
-      -- On an UPDATE, also fence the destination date/account range. On INSERT
-      -- the journal lines trigger performs this check once its account is known.
+      -- On UPDATE, fence every destination reconciliation. On INSERT, the
+      -- journal_lines trigger fences the account once each line is inserted.
       if tg_op='UPDATE' then
-        v_reconciliation_status:=null;
-        select r.status into v_reconciliation_status
+        perform r.id
         from public.journal_lines jl
         join public.accounting_bank_reconciliations r
           on r.workspace_id=jl.workspace_id and r.account_id=jl.account_id
         where jl.workspace_id=new.workspace_id
           and jl.journal_entry_id=new.id
           and new.entry_date between r.period_start and r.period_end
-        limit 1 for share of r;
-        if v_reconciliation_status='reconciled' then
+        for share of r;
+        if exists (
+          select 1
+          from public.journal_lines jl
+          join public.accounting_bank_reconciliations r
+            on r.workspace_id=jl.workspace_id and r.account_id=jl.account_id
+          where jl.workspace_id=new.workspace_id
+            and jl.journal_entry_id=new.id
+            and new.entry_date between r.period_start and r.period_end
+            and r.status='reconciled'
+        ) then
           raise exception 'Jurnal tujuan terkait rekonsiliasi bank final. Buka kembali rekonsiliasi terlebih dahulu.';
         end if;
       end if;
@@ -82,15 +97,22 @@ begin
         raise exception 'Periode akuntansi asal sudah ditutup. Mutasi jurnal tidak dapat diubah.';
       end if;
 
-      v_reconciliation_status:=null;
-      select r.status into v_reconciliation_status
+      perform r.id
       from public.journal_entries je
       join public.accounting_bank_reconciliations r
         on r.workspace_id=je.workspace_id and r.account_id=old.account_id
       where je.id=old.journal_entry_id and je.workspace_id=old.workspace_id
         and je.entry_date between r.period_start and r.period_end
-      limit 1 for share of r;
-      if v_reconciliation_status='reconciled' then
+      for share of r;
+      if exists (
+        select 1
+        from public.journal_entries je
+        join public.accounting_bank_reconciliations r
+          on r.workspace_id=je.workspace_id and r.account_id=old.account_id
+        where je.id=old.journal_entry_id and je.workspace_id=old.workspace_id
+          and je.entry_date between r.period_start and r.period_end
+          and r.status='reconciled'
+      ) then
         raise exception 'Mutasi bank sudah direkonsiliasi. Buka kembali rekonsiliasi terlebih dahulu.';
       end if;
     end if;
@@ -110,15 +132,22 @@ begin
         raise exception 'Periode akuntansi sudah ditutup. Mutasi jurnal tidak dapat diubah.';
       end if;
 
-      v_reconciliation_status:=null;
-      select r.status into v_reconciliation_status
+      perform r.id
       from public.journal_entries je
       join public.accounting_bank_reconciliations r
         on r.workspace_id=je.workspace_id and r.account_id=new.account_id
       where je.id=new.journal_entry_id and je.workspace_id=new.workspace_id
         and je.entry_date between r.period_start and r.period_end
-      limit 1 for share of r;
-      if v_reconciliation_status='reconciled' then
+      for share of r;
+      if exists (
+        select 1
+        from public.journal_entries je
+        join public.accounting_bank_reconciliations r
+          on r.workspace_id=je.workspace_id and r.account_id=new.account_id
+        where je.id=new.journal_entry_id and je.workspace_id=new.workspace_id
+          and je.entry_date between r.period_start and r.period_end
+          and r.status='reconciled'
+      ) then
         raise exception 'Mutasi bank sudah direkonsiliasi. Buka kembali rekonsiliasi terlebih dahulu.';
       end if;
     end if;
