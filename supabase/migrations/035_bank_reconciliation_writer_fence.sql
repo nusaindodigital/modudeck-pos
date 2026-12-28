@@ -30,6 +30,7 @@ begin
       where jl.workspace_id=old.workspace_id
         and jl.journal_entry_id=old.id
         and old.entry_date between r.period_start and r.period_end
+      order by r.id
       for share of r;
       if exists (
         select 1
@@ -66,6 +67,7 @@ begin
         where jl.workspace_id=new.workspace_id
           and jl.journal_entry_id=new.id
           and new.entry_date between r.period_start and r.period_end
+        order by r.id
         for share of r;
         if exists (
           select 1
@@ -103,6 +105,7 @@ begin
         on r.workspace_id=je.workspace_id and r.account_id=old.account_id
       where je.id=old.journal_entry_id and je.workspace_id=old.workspace_id
         and je.entry_date between r.period_start and r.period_end
+      order by r.id
       for share of r;
       if exists (
         select 1
@@ -138,6 +141,7 @@ begin
         on r.workspace_id=je.workspace_id and r.account_id=new.account_id
       where je.id=new.journal_entry_id and je.workspace_id=new.workspace_id
         and je.entry_date between r.period_start and r.period_end
+      order by r.id
       for share of r;
       if exists (
         select 1
