@@ -1,11 +1,14 @@
 -- MODUDECK POS 035: regression contract for journal/reconciliation write fencing.
--- Runs against the dedicated database after migrations 032 and 035.
+-- Runs against the disposable local database after migrations 032 and 035.
+-- This verifies lock coverage, not a true two-session race; the latter remains a
+-- separate integration test requirement.
 do $$
 declare
   v_guard text;
   v_finalize text;
   v_match text;
   v_share_locks integer;
+  v_lock_all_sites integer;
 begin
   select pg_get_functiondef('public.guard_closed_accounting_period_journal()'::regprocedure)
     into v_guard;
@@ -17,19 +20,25 @@ begin
   select count(*) into v_share_locks
   from regexp_matches(v_guard,'for[[:space:]]+share[[:space:]]+of[[:space:]]+r','gi');
 
-  if v_share_locks < 4 then
-    raise exception 'Journal guard must take reconciliation row share locks for old/new journal entry and journal line mutations; found %.',v_share_locks;
+  select count(*) into v_lock_all_sites
+  from regexp_matches(v_guard,'perform[[:space:]]+r\.id','gi');
+
+  if v_share_locks < 4 or v_lock_all_sites < 4 then
+    raise exception 'Journal guard must share-lock every matching reconciliation for old/new journal entry and journal line mutations; locks %, all-row lock sites %.',v_share_locks,v_lock_all_sites;
   end if;
-  if position('r.status=''reconciled''' in lower(v_guard))>0 then
-    raise exception 'Journal guard must lock draft reconciliations too; status filtering in the locking query can reopen the finalization race.';
+  if position('limit 1' in lower(v_guard))>0 then
+    raise exception 'Journal guard must not limit its lock query to one reconciliation row.';
+  end if;
+  if position('r.status=''reconciled''' in lower(v_guard))=0 then
+    raise exception 'Journal guard must reject writes against reconciliations that are already final.';
   end if;
   if position('for update' in lower(v_finalize))=0 then
     raise exception 'Finalization must exclusively lock the reconciliation row.';
   end if;
   if position('for update' in lower(v_match))=0 then
-    raise exception 'Matching must lock the reconciliation row before mutating statement rows.';
+    raise exception 'Match operations must lock the reconciliation row before mutating statement rows.';
   end if;
 
-  raise notice 'PASS: journal mutations share-lock draft/final reconciliations; finalization takes an exclusive row lock; match operations retain reconciliation locking.';
+  raise notice 'PASS: journal mutations share-lock all matching draft/final reconciliations; finalized rows reject writes; finalization and matching retain exclusive reconciliation locks.';
 end;
 $$;
