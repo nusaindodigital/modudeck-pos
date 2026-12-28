@@ -45,6 +45,28 @@ jobs:
             exit 1
           fi
 
+      - name: Block production database targets
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_TEST_DB_URL" ]; then
+            echo "::error::Missing SUPABASE_TEST_DB_URL. Database tests are blocked until a disposable test database is configured."
+            exit 1
+          fi
+          case "$SUPABASE_TEST_DB_URL" in
+            *krvyziwtaipjpsvkbkyf*)
+              echo "::error::Refusing to run database regression against the production MODUDECK POS Supabase project."
+              exit 1
+              ;;
+          esac
+          case "$SUPABASE_TEST_DB_URL" in
+            postgres://*|postgresql://*) ;;
+            *)
+              echo "::error::SUPABASE_TEST_DB_URL must be a PostgreSQL connection URL."
+              exit 1
+              ;;
+          esac
+
       - name: Apply additive shift access hardening migration to test database
         env:
           SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
