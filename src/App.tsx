@@ -28,8 +28,11 @@ type AccountingPeriod = { id:string; period_code:string; period_start:string; pe
 type BankReconciliation = { id:string; account_id:string; period_start:string; period_end:string; statement_opening_balance:number; statement_closing_balance:number; status:'draft'|'reconciled'; created_at:string; reconciled_at:string|null }
 type BankStatementLine = { id:string; transaction_date:string; description:string; reference:string|null; statement_debit:number; statement_credit:number; matched_journal_line_id:string|null }
 type BankReconciliationCandidate = { journal_line_id:string; entry_date:string; entry_no:string; description:string; debit:number; credit:number; is_matched:boolean }
+type BankMatchSuggestion = { candidate:BankReconciliationCandidate; score:number; reasons:string[] }
 type PayrollAccountingSetting = { workspace_id:string; payroll_payable_account_id:string }
 type PayrollAccountingMapping = { id:string; item_type:'earning'|'deduction'; item_code:string; account_id:string }
+type PaymentAccountMapping = { id:string; payment_method:'cash'|'qris'|'transfer'|'debit'; account_id:string }
+type ExpenseAccountMapping = { id:string; category_key:string; account_id:string }
 type HrEmployee = { id: string; employee_code: string; full_name: string; email: string|null; phone: string|null; department: string|null; position: string|null; employment_status: 'active'|'inactive'|'resigned'; hire_date: string|null; notes: string|null }
 type HrAttendance = { id:string; employee_id:string; attendance_date:string; status:'present'|'late'|'absent'|'sick'|'permission'|'leave'; check_in_at:string|null; check_out_at:string|null; note:string|null }
 type HrLeave = { id:string; employee_id:string; leave_type:'annual'|'sick'|'permission'|'unpaid'|'other'; start_date:string; end_date:string; reason:string; status:'pending'|'approved'|'rejected'|'cancelled'; decision_note:string|null }
@@ -56,7 +59,6 @@ const parseBankCsvDate=(v:string):string=>{const s=v.trim();if(/^\d{4}-\d{2}-\d{
 const parseBankCsvAmount=(v:string):number=>{let s=v.trim().replace(/\s|Rp\.?/gi,'');const neg=s.startsWith('-')||(/^\(.+\)$/.test(s));s=s.replace(/[()\-]/g,'').replace(/[^\d,.]/g,'');const c=s.lastIndexOf(','),d=s.lastIndexOf('.');if(c>=0&&d>=0){const x=Math.max(c,d);s=s.slice(0,x).replace(/[,.]/g,'')+'.'+s.slice(x+1).replace(/[,.]/g,'')}else if(c>=0){const n=s.length-c-1;s=n>0&&n<=2?s.slice(0,c).replace(/,/g,'')+'.'+s.slice(c+1):s.replace(/,/g,'')}else if(d>=0){const n=s.length-d-1;s=n>0&&n<=2?s.slice(0,d).replace(/\./g,'')+'.'+s.slice(d+1):s.replace(/\./g,'')}const a=Number(s);return Number.isFinite(a)?(neg?-a:a):NaN}
 const localDateValue = (date: Date) => { const year = date.getFullYear(); const month = String(date.getMonth() + 1).padStart(2, '0'); const day = String(date.getDate()).padStart(2, '0'); return `${year}-${month}-${day}` }
 const monthStartValue = () => { const now = new Date(); return localDateValue(new Date(now.getFullYear(), now.getMonth(), 1)) }
-const APP_URL = 'https://modudeck-pos-neo1.netlify.app'
 const money = (n: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n || 0)
 const auditRecordLabel = (row: ActivityAudit) => {
   const data = row.new_data || row.old_data || {}
@@ -140,6 +142,7 @@ export default function App() {
   const [bankStatementLines, setBankStatementLines] = useState<BankStatementLine[]>([])
   const [bankReconciliationCandidates, setBankReconciliationCandidates] = useState<BankReconciliationCandidate[]>([])
   const [bankCandidateSelection, setBankCandidateSelection] = useState<Record<string,string>>({})
+  const [bankSuggestionExpanded, setBankSuggestionExpanded] = useState<Record<string,boolean>>({})
   const [bankReconciliationForm, setBankReconciliationForm] = useState({account_id:'',period_start:monthStartValue(),period_end:localDateValue(new Date()),opening_balance:'0',closing_balance:'0'})
   const [bankStatementForm, setBankStatementForm] = useState({transaction_date:localDateValue(new Date()),description:'',reference:'',debit:'0',credit:'0'})
   const [bankReconciliationSaving, setBankReconciliationSaving] = useState(false)
@@ -157,11 +160,54 @@ export default function App() {
     return {row_number:index+2,transaction_date:date,description,reference,debit,credit}
   }),[bankCsvRecords,bankCsvHeaders,bankCsvMapping])
 
+
+  const normalizeBankMatchText=(value:string)=>value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('id-ID').replace(/[^a-z0-9]+/g,' ').trim()
+  const bankMatchTokens=(value:string)=>normalizeBankMatchText(value).split(/\s+/).filter(token=>token.length>1&&!['transfer','trx','transaksi','payment','pembayaran','bank','mobile','online','debit','kredit','credit'].includes(token))
+  const bankDateDistance=(a:string,b:string)=>Math.abs(Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/86400000
+  const getBankMatchSuggestions=(line:BankStatementLine):BankMatchSuggestion[]=>{
+    const bankAmount=Number(line.statement_debit)>0?Number(line.statement_debit):Number(line.statement_credit)
+    const moneyIn=Number(line.statement_credit)>0
+    const referenceTokens=bankMatchTokens(line.reference||'')
+    const descriptionTokens=bankMatchTokens(line.description)
+    return bankReconciliationCandidates.filter(candidate=>{
+      const selectedOnAnotherLine=Object.entries(bankCandidateSelection).some(([statementLineId,journalLineId])=>statementLineId!==line.id&&journalLineId===candidate.journal_line_id)
+      if(candidate.is_matched||selectedOnAnotherLine)return false
+      const expectedBookAmount=moneyIn?Number(candidate.debit):Number(candidate.credit)
+      const oppositeBookAmount=moneyIn?Number(candidate.credit):Number(candidate.debit)
+      return Number.isFinite(expectedBookAmount)&&expectedBookAmount===bankAmount&&oppositeBookAmount===0
+    }).map(candidate=>{
+      const reasons:string[]=[]
+      const dayGap=bankDateDistance(line.transaction_date,candidate.entry_date)
+      const datePoints=dayGap===0?25:dayGap===1?20:dayGap<=3?12:dayGap<=7?5:0
+      if(dayGap===0)reasons.push('Tanggal sama')
+      else if(dayGap<=7)reasons.push('Selisih tanggal '+dayGap+' hari')
+      const searchableTokens=new Set(bankMatchTokens(candidate.entry_no+' '+candidate.description))
+      const exactReference=referenceTokens.length>0&&referenceTokens.every(token=>searchableTokens.has(token))
+      const refOverlap=referenceTokens.length?referenceTokens.filter(token=>searchableTokens.has(token)).length/referenceTokens.length:0
+      const refPoints=exactReference?35:Math.round(refOverlap*20)
+      if(exactReference)reasons.push('Referensi cocok')
+      else if(refOverlap>0)reasons.push('Referensi mirip')
+      const journalTokens=new Set(bankMatchTokens(candidate.description))
+      const descriptionOverlap=descriptionTokens.length&&journalTokens.size
+        ? descriptionTokens.filter(token=>journalTokens.has(token)).length/Math.max(descriptionTokens.length,journalTokens.size):0
+      const descriptionPoints=Math.round(descriptionOverlap*20)
+      if(descriptionOverlap>=0.75)reasons.push('Keterangan sangat mirip')
+      else if(descriptionOverlap>=0.35)reasons.push('Keterangan mirip')
+      reasons.push('Nominal dan arah cocok')
+      return {candidate,score:Math.min(100,50+datePoints+refPoints+descriptionPoints),reasons}
+    }).sort((a,b)=>b.score-a.score||a.candidate.entry_date.localeCompare(b.candidate.entry_date)||a.candidate.entry_no.localeCompare(b.candidate.entry_no))
+  }
+
   const [bankReopenReason, setBankReopenReason] = useState('')
   const [payrollAccountingSetting, setPayrollAccountingSetting] = useState<PayrollAccountingSetting|null>(null)
   const [payrollAccountingMappings, setPayrollAccountingMappings] = useState<PayrollAccountingMapping[]>([])
   const [payrollAccountingForm, setPayrollAccountingForm] = useState({item_type:'earning' as 'earning'|'deduction',item_code:'',account_id:''})
   const [payrollAccountingSaving, setPayrollAccountingSaving] = useState(false)
+  const [paymentAccountMappings, setPaymentAccountMappings] = useState<PaymentAccountMapping[]>([])
+  const [expenseAccountMappings, setExpenseAccountMappings] = useState<ExpenseAccountMapping[]>([])
+  const [paymentMappingForm, setPaymentMappingForm] = useState({payment_method:'cash' as PaymentAccountMapping['payment_method'],account_id:''})
+  const [expenseMappingForm, setExpenseMappingForm] = useState({category_key:'',account_id:''})
+  const [accountMappingSaving, setAccountMappingSaving] = useState(false)
   const [hrEmployees, setHrEmployees] = useState<HrEmployee[]>([])
   const [hrForm, setHrForm] = useState({ employee_code: '', full_name: '', email: '', phone: '', department: '', position: '', hire_date: '' })
   const [hrSaving, setHrSaving] = useState(false)
@@ -321,14 +367,20 @@ export default function App() {
       setAccountingBalances(balances)
       setSelectedLedgerAccountId(current => current && balances.some(row=>row.account_id===current) ? current : (balances.find(row=>row.account_type==='asset')?.account_id || balances[0]?.account_id || ''))
     } else setNotice('Laporan akuntansi belum dapat dimuat: ' + accountingReportResult.error.message)
-    const [payrollAccountingSettingResult,payrollAccountingMappingsResult] = await Promise.all([
+    const [payrollAccountingSettingResult,payrollAccountingMappingsResult,paymentMappingsResult,expenseMappingsResult] = await Promise.all([
       supabase.from('accounting_payroll_settings').select('workspace_id,payroll_payable_account_id').eq('workspace_id',workspace.id).maybeSingle(),
-      supabase.from('accounting_payroll_mappings').select('id,item_type,item_code,account_id').eq('workspace_id',workspace.id).order('item_type').order('item_code')
+      supabase.from('accounting_payroll_mappings').select('id,item_type,item_code,account_id').eq('workspace_id',workspace.id).order('item_type').order('item_code'),
+      supabase.from('accounting_payment_mappings').select('id,payment_method,account_id').eq('workspace_id',workspace.id).order('payment_method'),
+      supabase.from('accounting_expense_mappings').select('id,category_key,account_id').eq('workspace_id',workspace.id).order('category_key')
     ])
     if (!payrollAccountingSettingResult.error) setPayrollAccountingSetting((payrollAccountingSettingResult.data||null) as PayrollAccountingSetting|null)
     else if (!['42P01','42501'].includes(payrollAccountingSettingResult.error.code||'')) setNotice(payrollAccountingSettingResult.error.message)
     if (!payrollAccountingMappingsResult.error) setPayrollAccountingMappings((payrollAccountingMappingsResult.data||[]) as PayrollAccountingMapping[])
     else if (!['42P01','42501'].includes(payrollAccountingMappingsResult.error.code||'')) setNotice(payrollAccountingMappingsResult.error.message)
+    if (!paymentMappingsResult.error) setPaymentAccountMappings((paymentMappingsResult.data||[]) as PaymentAccountMapping[])
+    else if (!['42P01','42501'].includes(paymentMappingsResult.error.code||'')) setNotice(paymentMappingsResult.error.message)
+    if (!expenseMappingsResult.error) setExpenseAccountMappings((expenseMappingsResult.data||[]) as ExpenseAccountMapping[])
+    else if (!['42P01','42501'].includes(expenseMappingsResult.error.code||'')) setNotice(expenseMappingsResult.error.message)
     const hrResult = await supabase.from('hr_employees').select('id,employee_code,full_name,email,phone,department,position,employment_status,hire_date,notes').eq('workspace_id',workspace.id).order('full_name')
     if (!hrResult.error) setHrEmployees((hrResult.data || []) as HrEmployee[])
     else if (hrResult.error.code === '42501' || hrResult.error.code === '42P01') setHrEmployees([])
@@ -512,13 +564,25 @@ export default function App() {
   }
 
   async function matchBankStatementLine(line: BankStatementLine) {
-    if (!supabase || !workspace || !bankCandidateSelection[line.id]) { setNotice('Pilih jurnal buku besar yang sesuai terlebih dahulu.'); return }
+    const selectedJournalLineId=bankCandidateSelection[line.id]
+    if (!supabase || !workspace || !selectedJournalLineId) { setNotice('Pilih jurnal buku besar yang sesuai terlebih dahulu.'); return }
+    const candidateStillAvailable=getBankMatchSuggestions(line).some(item=>item.candidate.journal_line_id===selectedJournalLineId)
+    if(!candidateStillAvailable) {
+      setBankCandidateSelection(prev=>{const next={...prev};delete next[line.id];return next})
+      setNotice('Pilihan jurnal sudah tidak tersedia atau telah dipilih untuk mutasi lain. Silakan pilih kandidat terbaru.')
+      return
+    }
     setBankLineSaving(true)
     const {error}=await supabase.rpc('match_workspace_bank_statement_line',{
-      p_workspace_id:workspace.id,p_statement_line_id:line.id,p_journal_line_id:bankCandidateSelection[line.id]
+      p_workspace_id:workspace.id,p_statement_line_id:line.id,p_journal_line_id:selectedJournalLineId
     })
     if(error)setNotice(error.message)
-    else { setNotice('Mutasi berhasil dicocokkan.'); await loadData() }
+    else {
+      setBankCandidateSelection(prev=>{const next={...prev};delete next[line.id];return next})
+      setBankSuggestionExpanded(prev=>{const next={...prev};delete next[line.id];return next})
+      setNotice('Mutasi berhasil dicocokkan.')
+      await loadData()
+    }
     setBankLineSaving(false)
   }
 
@@ -527,7 +591,12 @@ export default function App() {
     setBankLineSaving(true)
     const {error}=await supabase.rpc('unmatch_workspace_bank_statement_line',{p_workspace_id:workspace.id,p_statement_line_id:line.id})
     if(error)setNotice(error.message)
-    else { setNotice('Pencocokan mutasi dibatalkan.'); await loadData() }
+    else {
+      setBankCandidateSelection(prev=>{const next={...prev};delete next[line.id];return next})
+      setBankSuggestionExpanded(prev=>{const next={...prev};delete next[line.id];return next})
+      setNotice('Pencocokan mutasi dibatalkan.')
+      await loadData()
+    }
     setBankLineSaving(false)
   }
 
@@ -824,6 +893,53 @@ export default function App() {
     setHrPayrollSaving(false)
   }
 
+  async function savePaymentAccountMapping(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if(!supabase||!workspace||!['owner','admin'].includes(currentRole)||accountMappingSaving)return
+    if(!paymentMappingForm.account_id){setNotice('Pilih akun aset untuk metode pembayaran.');return}
+    setAccountMappingSaving(true);setNotice('')
+    const {error}=await supabase.from('accounting_payment_mappings').upsert({
+      workspace_id:workspace.id,payment_method:paymentMappingForm.payment_method,account_id:paymentMappingForm.account_id
+    },{onConflict:'workspace_id,payment_method'})
+    if(error)setNotice(error.message)
+    else{await loadData();setNotice('Pemetaan metode pembayaran berhasil disimpan.')}
+    setAccountMappingSaving(false)
+  }
+
+  async function saveExpenseAccountMapping(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if(!supabase||!workspace||!['owner','admin'].includes(currentRole)||accountMappingSaving)return
+    const categoryKey=expenseMappingForm.category_key.trim().toLocaleLowerCase('id-ID')
+    if(!categoryKey||categoryKey.length>120||!expenseMappingForm.account_id){setNotice('Isi kategori maksimal 120 karakter dan pilih akun beban.');return}
+    setAccountMappingSaving(true);setNotice('')
+    const {error}=await supabase.from('accounting_expense_mappings').upsert({
+      workspace_id:workspace.id,category_key:categoryKey,account_id:expenseMappingForm.account_id
+    },{onConflict:'workspace_id,category_key'})
+    if(error)setNotice(error.message)
+    else{setExpenseMappingForm(prev=>({...prev,category_key:''}));await loadData();setNotice('Pemetaan kategori pengeluaran berhasil disimpan.')}
+    setAccountMappingSaving(false)
+  }
+
+  async function updatePaymentAccountMapping(mapping: PaymentAccountMapping) {
+    if(!supabase||!workspace||!['owner','admin'].includes(currentRole)||accountMappingSaving)return
+    setAccountMappingSaving(true);setNotice('')
+    const {error}=await supabase.from('accounting_payment_mappings').update({account_id:mapping.account_id})
+      .eq('workspace_id',workspace.id).eq('id',mapping.id)
+    if(error)setNotice(error.message)
+    else{await loadData();setNotice('Akun metode pembayaran berhasil diperbarui.')}
+    setAccountMappingSaving(false)
+  }
+
+  async function deleteExpenseAccountMapping(mapping: ExpenseAccountMapping) {
+    if(!supabase||!workspace||!['owner','admin'].includes(currentRole)||accountMappingSaving)return
+    if(!window.confirm('Hapus pemetaan kategori '+mapping.category_key+'? Transaksi baru akan memakai akun beban operasional standar.'))return
+    setAccountMappingSaving(true);setNotice('')
+    const {error}=await supabase.from('accounting_expense_mappings').delete().eq('workspace_id',workspace.id).eq('id',mapping.id)
+    if(error)setNotice(error.message)
+    else{await loadData();setNotice('Pemetaan kategori berhasil dihapus.')}
+    setAccountMappingSaving(false)
+  }
+
   async function savePayrollPayableAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if(!supabase||!workspace||!['owner','admin'].includes(currentRole)||!payrollAccountingSetting?.payroll_payable_account_id)return
@@ -1079,7 +1195,7 @@ export default function App() {
     setBusy(true); setNotice('')
     try {
       if (mode === 'register') {
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName, store_name: storeName }, emailRedirectTo: `${APP_URL}/` } })
+        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName, store_name: storeName }, emailRedirectTo: window.location.origin } })
         if (error) throw error
         setNotice(data.session ? 'Akun berhasil dibuat.' : 'Pendaftaran diterima. Periksa email untuk konfirmasi, lalu masuk kembali.')
       } else {
@@ -1093,7 +1209,7 @@ export default function App() {
   async function resetPassword() {
     if (!supabase || !email) { setNotice('Isi alamat email terlebih dahulu.'); return }
     setBusy(true); setNotice('')
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${APP_URL}/` })
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin })
     setNotice(error ? error.message : 'Tautan pemulihan password telah dikirim jika email terdaftar.')
     setBusy(false)
   }
@@ -1371,7 +1487,7 @@ export default function App() {
           <label>Saldo akhir rekening koran (Rp)<input required type="number" step="0.01" value={bankReconciliationForm.closing_balance} onChange={e=>setBankReconciliationForm({...bankReconciliationForm,closing_balance:e.target.value})}/></label>
           <button className="primary-btn" disabled={bankReconciliationSaving}>{bankReconciliationSaving?'Membuat...':'Buat rekonsiliasi'}</button>
         </form>
-        {bankReconciliations.length>0&&<label style={{display:'block',marginTop:18}}>Pilih rekonsiliasi<select value={selectedBankReconciliationId} onChange={e=>setSelectedBankReconciliationId(e.target.value)}>{bankReconciliations.map(item=>{const account=accounts.find(a=>a.id===item.account_id);return <option key={item.id} value={item.id}>{account?.code||'Akun'} · {item.period_start} — {item.period_end} · {item.status==='reconciled'?'Final':'Draft'}</option>})}</select></label>}
+        {bankReconciliations.length>0&&<label style={{display:'block',marginTop:18}}>Pilih rekonsiliasi<select value={selectedBankReconciliationId} onChange={e=>{setSelectedBankReconciliationId(e.target.value);setBankCandidateSelection({});setBankSuggestionExpanded({});setBankCsvFile(null);setBankCsvHeaders([]);setBankCsvRecords([])}}>{bankReconciliations.map(item=>{const account=accounts.find(a=>a.id===item.account_id);return <option key={item.id} value={item.id}>{account?.code||'Akun'} · {item.period_start} — {item.period_end} · {item.status==='reconciled'?'Final':'Draft'}</option>})}</select></label>}
         {!selectedBankReconciliation?<div className="empty-state"><Wallet size={26}/><b>Belum ada rekonsiliasi bank</b><span>Buat rekonsiliasi untuk mulai memasukkan mutasi rekening koran.</span></div>:<><div className="stats-grid" style={{marginTop:16}}><article className="stat-card"><span>Saldo awal</span><strong>{money(Number(selectedBankReconciliation.statement_opening_balance))}</strong></article><article className="stat-card"><span>Saldo akhir rekening koran</span><strong>{money(Number(selectedBankReconciliation.statement_closing_balance))}</strong></article><article className="stat-card"><span>Mutasi dicocokkan</span><strong>{bankStatementLines.filter(line=>line.matched_journal_line_id).length}/{bankStatementLines.length}</strong><small>{selectedBankReconciliation.status==='reconciled'?'Rekonsiliasi final':'Belum final'}</small></article></div>
           {selectedBankReconciliation.status==='draft'&&<div className="panel" style={{marginTop:16,padding:16}}>
             <div className="panel-head"><div><h3>Impor mutasi dari CSV</h3><p>Unggah rekening koran, petakan kolom, lalu periksa pratinjau sebelum disimpan.</p></div><span className="role-pill">MAKS. 2.000 BARIS</span></div>
@@ -1385,7 +1501,31 @@ export default function App() {
             </>}
           </div>}
           {selectedBankReconciliation.status==='draft'&&<form className="expense-form" onSubmit={addBankStatementLine}><label>Tanggal mutasi<input required type="date" min={selectedBankReconciliation.period_start} max={selectedBankReconciliation.period_end} value={bankStatementForm.transaction_date} onChange={e=>setBankStatementForm({...bankStatementForm,transaction_date:e.target.value})}/></label><label>Keterangan<input required maxLength={240} value={bankStatementForm.description} onChange={e=>setBankStatementForm({...bankStatementForm,description:e.target.value})} placeholder="Contoh: Transfer pelanggan"/></label><label>Referensi<input value={bankStatementForm.reference} onChange={e=>setBankStatementForm({...bankStatementForm,reference:e.target.value})} placeholder="Nomor referensi (opsional)"/></label><label>Debit rekening koran (uang keluar)<input type="number" min="0" step="0.01" value={bankStatementForm.debit} onChange={e=>setBankStatementForm({...bankStatementForm,debit:e.target.value,credit:'0'})}/></label><label>Kredit rekening koran (uang masuk)<input type="number" min="0" step="0.01" value={bankStatementForm.credit} onChange={e=>setBankStatementForm({...bankStatementForm,credit:e.target.value,debit:'0'})}/></label><button className="primary-btn" disabled={bankLineSaving}>{bankLineSaving?'Menyimpan...':'Tambah mutasi rekening koran'}</button></form>}
-          {bankStatementLines.length===0?<div className="empty-state">Belum ada mutasi rekening koran untuk dicocokkan.</div>:<div className="table-wrap"><table><thead><tr><th>TANGGAL</th><th>KETERANGAN / REF</th><th>DEBIT BANK</th><th>KREDIT BANK</th><th>COCOKKAN DENGAN JURNAL</th><th>STATUS</th></tr></thead><tbody>{bankStatementLines.map(line=>{const matchedCandidate=bankReconciliationCandidates.find(candidate=>candidate.journal_line_id===line.matched_journal_line_id);return <tr key={line.id}><td>{new Date(line.transaction_date+'T00:00:00').toLocaleDateString('id-ID')}</td><td><b>{line.description}</b><small>{line.reference||'—'}</small></td><td>{Number(line.statement_debit)>0?money(Number(line.statement_debit)):'—'}</td><td>{Number(line.statement_credit)>0?money(Number(line.statement_credit)):'—'}</td><td>{line.matched_journal_line_id?<><b>{matchedCandidate?.entry_no||'Jurnal cocok'}</b><small>{matchedCandidate?.description||''}</small></>:<select disabled={selectedBankReconciliation.status!=='draft'} value={bankCandidateSelection[line.id]||''} onChange={e=>setBankCandidateSelection(prev=>({...prev,[line.id]:e.target.value}))}><option value="">Pilih mutasi buku besar</option>{bankReconciliationCandidates.filter(candidate=>!candidate.is_matched).map(candidate=><option key={candidate.journal_line_id} value={candidate.journal_line_id}>{candidate.entry_date} · {candidate.entry_no} · {money(Number(candidate.debit)-Number(candidate.credit))}</option>)}</select>}</td><td>{line.matched_journal_line_id?<span className="stock">Cocok</span>:<span className="role-pill">Belum cocok</span>}{selectedBankReconciliation.status==='draft'&&<div className="row-actions">{line.matched_journal_line_id?<button type="button" className="text-btn" disabled={bankLineSaving} onClick={()=>void unmatchBankStatementLine(line)}>Lepas</button>:<button type="button" className="text-btn" disabled={bankLineSaving||!bankCandidateSelection[line.id]} onClick={()=>void matchBankStatementLine(line)}>Cocokkan</button>}</div>}</td></tr>})}</tbody></table></div>}
+          {bankStatementLines.length===0?<div className="empty-state">Belum ada mutasi rekening koran untuk dicocokkan.</div>:<div className="table-wrap"><table><thead><tr><th>TANGGAL</th><th>KETERANGAN / REF</th><th>DEBIT BANK</th><th>KREDIT BANK</th><th>REKOMENDASI JURNAL</th><th>STATUS</th></tr></thead><tbody>{bankStatementLines.map(line=>{
+            const matchedCandidate=bankReconciliationCandidates.find(candidate=>candidate.journal_line_id===line.matched_journal_line_id)
+            const suggestions=getBankMatchSuggestions(line),best=suggestions[0],expanded=!!bankSuggestionExpanded[line.id]
+            return <tr key={line.id}>
+              <td>{new Date(line.transaction_date+'T00:00:00').toLocaleDateString('id-ID')}</td>
+              <td><b>{line.description}</b><small>{line.reference||'—'}</small></td>
+              <td>{Number(line.statement_debit)>0?money(Number(line.statement_debit)):'—'}</td>
+              <td>{Number(line.statement_credit)>0?money(Number(line.statement_credit)):'—'}</td>
+              <td>{line.matched_journal_line_id?<><b>{matchedCandidate?.entry_no||'Jurnal cocok'}</b><small>{matchedCandidate?.description||''}</small></>:<>
+                {best?<div className="bank-match-suggestion">
+                  <b>{best.candidate.entry_no} · {money(best.candidate.debit||best.candidate.credit)}</b>
+                  <small>{best.candidate.entry_date} · Skor {best.score}/100 · {best.reasons.join(' · ')}</small>
+                  <div className="row-actions"><button type="button" className="secondary-btn" disabled={selectedBankReconciliation.status!=='draft'||bankLineSaving||best.score<60} onClick={()=>{setBankCandidateSelection(prev=>({...prev,[line.id]:best.candidate.journal_line_id}));setNotice('Kandidat dipilih. Periksa kembali sebelum menekan Cocokkan.')}}>Pilih kandidat</button>
+                  {suggestions.length>1&&<button type="button" className="text-btn" onClick={()=>setBankSuggestionExpanded(prev=>({...prev,[line.id]:!prev[line.id]}))}>{expanded?'Sembunyikan':'Lihat '+suggestions.length+' kandidat'}</button>}</div>
+                </div>:<small>Tidak ada kandidat dengan nominal dan arah mutasi yang sama.</small>}
+                {expanded&&suggestions.slice(1,6).map(item=><div className="bank-match-suggestion" key={item.candidate.journal_line_id}>
+                  <b>{item.candidate.entry_no} · {money(item.candidate.debit||item.candidate.credit)}</b>
+                  <small>{item.candidate.entry_date} · Skor {item.score}/100 · {item.reasons.join(' · ')}</small>
+                  <button type="button" className="text-btn" disabled={selectedBankReconciliation.status!=='draft'||bankLineSaving||item.score<60} onClick={()=>{setBankCandidateSelection(prev=>({...prev,[line.id]:item.candidate.journal_line_id}));setNotice('Kandidat dipilih. Periksa kembali sebelum menekan Cocokkan.')}}>Pilih kandidat ini</button>
+                </div>)}
+                <label className="bank-match-manual">Pilih manual<select disabled={selectedBankReconciliation.status!=='draft'} value={bankCandidateSelection[line.id]||''} onChange={e=>setBankCandidateSelection(prev=>({...prev,[line.id]:e.target.value}))}><option value="">Pilih jurnal</option>{suggestions.map(item=><option key={item.candidate.journal_line_id} value={item.candidate.journal_line_id}>{item.candidate.entry_date} · {item.candidate.entry_no} · {money(item.candidate.debit||item.candidate.credit)}</option>)}</select></label>
+              </>}</td>
+              <td>{line.matched_journal_line_id?<span className="stock">Cocok</span>:<span className="role-pill">Belum cocok</span>}{selectedBankReconciliation.status==='draft'&&<div className="row-actions">{line.matched_journal_line_id?<button type="button" className="text-btn" disabled={bankLineSaving} onClick={()=>void unmatchBankStatementLine(line)}>Lepas</button>:<button type="button" className="text-btn" disabled={bankLineSaving||!bankCandidateSelection[line.id]} onClick={()=>void matchBankStatementLine(line)}>Cocokkan</button>}</div>}</td>
+            </tr>
+          })}</tbody></table></div>}
           {selectedBankReconciliation.status==='draft'?<button className="primary-btn" style={{marginTop:16}} disabled={bankReconciliationSaving||bankStatementLines.length===0||bankStatementLines.some(line=>!line.matched_journal_line_id)} onClick={()=>void finalizeBankReconciliation(selectedBankReconciliation)}>Selesaikan dan kunci rekonsiliasi</button>:<div style={{marginTop:16}}><span className="stock">Final pada {selectedBankReconciliation.reconciled_at?new Date(selectedBankReconciliation.reconciled_at).toLocaleString('id-ID'):'—'}</span><label>Alasan membuka kembali<input value={bankReopenReason} onChange={e=>setBankReopenReason(e.target.value)} minLength={10} placeholder="Minimal 10 karakter"/></label><button className="secondary-btn" disabled={bankReconciliationSaving||bankReopenReason.trim().length<10} onClick={()=>void reopenBankReconciliation(selectedBankReconciliation)}>Buka kembali rekonsiliasi</button></div>}
           <p className="hint">Rekonsiliasi hanya dapat difinalkan jika seluruh mutasi rekening koran dan seluruh jurnal pada akun/periode tersebut sudah cocok, serta saldo awal dan akhir sama persis. Mutasi biaya bank perlu dicatat dahulu sebagai transaksi/jurnal agar dapat dicocokkan.</p>
         </>}
@@ -1396,7 +1536,13 @@ export default function App() {
         {accountingPeriods.length===0?<div className="empty-state">Belum ada periode akuntansi.</div>:<><label style={{display:'block',marginTop:16}}>Alasan tutup / buka kembali periode<input value={periodActionReason} onChange={e=>setPeriodActionReason(e.target.value)} placeholder="Alasan perubahan periode (wajib saat membuka kembali)"/></label><div className="table-wrap"><table><thead><tr><th>PERIODE</th><th>RENTANG TANGGAL</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody>{accountingPeriods.map(period=><tr key={period.id}><td><b>{period.period_code}</b><small>{period.notes||'—'}</small></td><td>{period.period_start} — {period.period_end}</td><td>{period.status==='closed'?<span className="stock">Ditutup</span>:<span className="role-pill">Terbuka</span>}</td><td>{period.status==='open'?<button type="button" className="text-btn" disabled={periodSaving} onClick={()=>void closeAccountingPeriod(period)}>Tutup periode</button>:<button type="button" className="text-btn" disabled={periodSaving||periodActionReason.trim().length<10} onClick={()=>void reopenAccountingPeriod(period)}>Buka kembali</button>}</td></tr>)}</tbody></table></div></>}
         <p className="hint">Penutupan ditolak jika masih ada jurnal Draft, jurnal terposting tidak seimbang, shift kasir terbuka, transaksi aktif tanpa jurnal, atau rekonsiliasi bank Draft yang bertumpang tindih.</p>
       </section>
-      <section className="panel products-panel"><div className="panel-head"><div><h2>Daftar akun (Chart of Accounts)</h2><p>Struktur akun standar sebagai dasar laporan keuangan.</p></div><button className="text-btn" onClick={()=>void loadData()}><Activity size={14}/> Segarkan</button></div>{accounts.length===0?<div className="empty-state"><BookOpen size={28}/><b>Daftar akun belum tersedia</b><span>Pastikan migration 018 sudah berhasil dijalankan di Supabase.</span></div>:<div className="table-wrap"><table><thead><tr><th>KODE</th><th>NAMA AKUN</th><th>KELOMPOK</th><th>SALDO NORMAL</th><th>STATUS</th></tr></thead><tbody>{accounts.map(account=><tr key={account.id}><td><b>{account.code}</b></td><td>{account.name}{account.is_system&&<small style={{display:'block',color:'#779080'}}>Akun sistem</small>}</td><td><span className="role-pill">{({asset:'Aset',liability:'Liabilitas',equity:'Ekuitas',revenue:'Pendapatan',expense:'Beban'} as Record<string,string>)[account.account_type]}</span></td><td>{account.normal_balance==='debit'?'Debit':'Kredit'}</td><td><span className="status-chip">{account.is_active?'Aktif':'Nonaktif'}</span></td></tr>)}</tbody></table></div>}</section><section className="panel products-panel"><div className="panel-head"><div><h2>Pemetaan akun payroll</h2><p>Atur akun buku besar untuk setiap kode komponen. Penghasilan masuk ke akun beban; potongan diarahkan ke aset/piutang atau kewajiban. Komponen yang belum dipetakan akan memblokir pembayaran payroll.</p></div><span className="role-pill">{payrollAccountingMappings.length} PEMETAAN</span></div>
+      <section className="panel products-panel"><div className="panel-head"><div><h2>Daftar akun (Chart of Accounts)</h2><p>Struktur akun standar sebagai dasar laporan keuangan.</p></div><button className="text-btn" onClick={()=>void loadData()}><Activity size={14}/> Segarkan</button></div>{accounts.length===0?<div className="empty-state"><BookOpen size={28}/><b>Daftar akun belum tersedia</b><span>Pastikan migration 018 sudah berhasil dijalankan di Supabase.</span></div>:<div className="table-wrap"><table><thead><tr><th>KODE</th><th>NAMA AKUN</th><th>KELOMPOK</th><th>SALDO NORMAL</th><th>STATUS</th></tr></thead><tbody>{accounts.map(account=><tr key={account.id}><td><b>{account.code}</b></td><td>{account.name}{account.is_system&&<small style={{display:'block',color:'#779080'}}>Akun sistem</small>}</td><td><span className="role-pill">{({asset:'Aset',liability:'Liabilitas',equity:'Ekuitas',revenue:'Pendapatan',expense:'Beban'} as Record<string,string>)[account.account_type]}</span></td><td>{account.normal_balance==='debit'?'Debit':'Kredit'}</td><td><span className="status-chip">{account.is_active?'Aktif':'Nonaktif'}</span></td></tr>)}</tbody></table></div>}</section><section className="panel products-panel"><div className="panel-head"><div><h2>Pemetaan akun pembayaran</h2><p>Atur akun aset untuk penerimaan tunai, QRIS, transfer, dan kartu debit. Perubahan hanya berlaku untuk jurnal transaksi berikutnya.</p></div><span className="role-pill">{paymentAccountMappings.length}/4 METODE</span></div>
+          {['owner','admin'].includes(currentRole)&&<form className="expense-form" onSubmit={savePaymentAccountMapping}><label>Metode pembayaran<select value={paymentMappingForm.payment_method} onChange={e=>setPaymentMappingForm({...paymentMappingForm,payment_method:e.target.value as PaymentAccountMapping['payment_method']})}><option value="cash">Tunai</option><option value="qris">QRIS</option><option value="transfer">Transfer</option><option value="debit">Kartu debit</option></select></label><label>Akun aset<select required value={paymentMappingForm.account_id} onChange={e=>setPaymentMappingForm({...paymentMappingForm,account_id:e.target.value})}><option value="">Pilih akun aset</option>{accounts.filter(account=>account.is_active&&account.account_type==='asset').map(account=><option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label><button className="primary-btn" disabled={accountMappingSaving||!paymentMappingForm.account_id}>{accountMappingSaving?'Menyimpan...':'Simpan pemetaan'}</button></form>}
+          {paymentAccountMappings.length===0?<div className="empty-state">Pemetaan belum tersedia. Pastikan migrasi 023 sudah diterapkan.</div>:<div className="table-wrap"><table><thead><tr><th>METODE</th><th>AKUN ASET</th><th>AKSI</th></tr></thead><tbody>{paymentAccountMappings.map(mapping=><tr key={mapping.id}><td>{{cash:'Tunai',qris:'QRIS',transfer:'Transfer',debit:'Kartu debit'}[mapping.payment_method]}</td><td><select disabled={!['owner','admin'].includes(currentRole)} value={mapping.account_id} onChange={e=>setPaymentAccountMappings(prev=>prev.map(item=>item.id===mapping.id?{...item,account_id:e.target.value}:item))}>{accounts.filter(account=>account.is_active&&account.account_type==='asset').map(account=><option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></td><td>{['owner','admin'].includes(currentRole)&&<button type="button" className="text-btn" disabled={accountMappingSaving} onClick={()=>void updatePaymentAccountMapping(mapping)}>Simpan</button>}</td></tr>)}</tbody></table></div>}</section>
+        <section className="panel products-panel"><div className="panel-head"><div><h2>Pemetaan akun pengeluaran</h2><p>Hubungkan kategori biaya ke akun beban yang sesuai. Kategori tanpa pemetaan tetap memakai akun Beban Operasional standar.</p></div><span className="role-pill">{expenseAccountMappings.length} KATEGORI</span></div>
+          {['owner','admin'].includes(currentRole)&&<form className="expense-form" onSubmit={saveExpenseAccountMapping}><label>Kategori pengeluaran<input required maxLength={120} value={expenseMappingForm.category_key} onChange={e=>setExpenseMappingForm({...expenseMappingForm,category_key:e.target.value})} placeholder="Contoh: listrik dan air"/></label><label>Akun beban<select required value={expenseMappingForm.account_id} onChange={e=>setExpenseMappingForm({...expenseMappingForm,account_id:e.target.value})}><option value="">Pilih akun beban</option>{accounts.filter(account=>account.is_active&&account.account_type==='expense').map(account=><option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label><button className="primary-btn" disabled={accountMappingSaving||!expenseMappingForm.account_id}>{accountMappingSaving?'Menyimpan...':'Tambah / perbarui'}</button></form>}
+          {expenseAccountMappings.length===0?<div className="empty-state">Belum ada kategori khusus. Semua pengeluaran memakai akun Beban Operasional standar.</div>:<div className="table-wrap"><table><thead><tr><th>KATEGORI</th><th>AKUN BEBAN</th><th>AKSI</th></tr></thead><tbody>{expenseAccountMappings.map(mapping=><tr key={mapping.id}><td><b>{mapping.category_key}</b></td><td><select disabled={!['owner','admin'].includes(currentRole)} value={mapping.account_id} onChange={e=>setExpenseAccountMappings(prev=>prev.map(item=>item.id===mapping.id?{...item,account_id:e.target.value}:item))}>{accounts.filter(account=>account.is_active&&account.account_type==='expense').map(account=><option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></td><td>{['owner','admin'].includes(currentRole)&&<div className="row-actions"><button type="button" className="text-btn" disabled={accountMappingSaving} onClick={()=>{const current=expenseAccountMappings.find(item=>item.id===mapping.id);if(!current||!supabase||!workspace)return;setAccountMappingSaving(true);void supabase.from('accounting_expense_mappings').update({account_id:current.account_id}).eq('workspace_id',workspace.id).eq('id',current.id).then(async({error})=>{if(error)setNotice(error.message);else{await loadData();setNotice('Akun kategori pengeluaran berhasil diperbarui.')}setAccountMappingSaving(false)})}}>Simpan</button><button type="button" className="text-btn" disabled={accountMappingSaving} onClick={()=>void deleteExpenseAccountMapping(mapping)}>Hapus</button></div>}</td></tr>)}</tbody></table></div>}</section>
+        <section className="panel products-panel"><div className="panel-head"><div><h2>Pemetaan akun payroll</h2><p>Atur akun buku besar untuk setiap kode komponen. Penghasilan masuk ke akun beban; potongan diarahkan ke aset/piutang atau kewajiban. Komponen yang belum dipetakan akan memblokir pembayaran payroll.</p></div><span className="role-pill">{payrollAccountingMappings.length} PEMETAAN</span></div>
           <form className="workspace-name-form" onSubmit={savePayrollPayableAccount}><label>Akun utang gaji bersih<select required value={payrollAccountingSetting?.payroll_payable_account_id||''} onChange={e=>setPayrollAccountingSetting(prev=>prev?{...prev,payroll_payable_account_id:e.target.value}:{workspace_id:workspace?.id||'',payroll_payable_account_id:e.target.value})}><option value="">Pilih akun kewajiban</option>{accounts.filter(account=>account.is_active&&account.account_type==='liability').map(account=><option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label><button className="primary-btn" disabled={payrollAccountingSaving||!payrollAccountingSetting?.payroll_payable_account_id}>{payrollAccountingSaving?'Menyimpan...':'Simpan akun utang gaji'}</button></form>
           <form className="expense-form" onSubmit={savePayrollAccountingMapping}><label>Jenis komponen<select value={payrollAccountingForm.item_type} onChange={e=>setPayrollAccountingForm({...payrollAccountingForm,item_type:e.target.value as 'earning'|'deduction',account_id:''})}><option value="earning">Penghasilan</option><option value="deduction">Potongan</option></select></label><label>Kode komponen<input required maxLength={120} value={payrollAccountingForm.item_code} onChange={e=>setPayrollAccountingForm({...payrollAccountingForm,item_code:e.target.value.toUpperCase()})} placeholder="BASE / ALLOWANCE / LOAN"/></label><label>Akun tujuan<select required value={payrollAccountingForm.account_id} onChange={e=>setPayrollAccountingForm({...payrollAccountingForm,account_id:e.target.value})}><option value="">Pilih akun</option>{accounts.filter(account=>account.is_active&&(payrollAccountingForm.item_type==='earning'?account.account_type==='expense':['asset','liability'].includes(account.account_type))).map(account=><option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></label><button className="primary-btn" disabled={payrollAccountingSaving}>{payrollAccountingSaving?'Menyimpan...':'Tambah / perbarui pemetaan'}</button></form>
           {payrollAccountingMappings.length===0?<div className="empty-state">Belum ada pemetaan komponen. Payroll tidak dapat ditandai dibayar sampai semua kode komponen memiliki akun.</div>:<div className="table-wrap"><table><thead><tr><th>JENIS</th><th>KODE</th><th>AKUN BUKU BESAR</th><th>AKSI</th></tr></thead><tbody>{payrollAccountingMappings.map(mapping=><tr key={mapping.id}><td>{mapping.item_type==='earning'?'Penghasilan':'Potongan'}</td><td><b>{mapping.item_code}</b></td><td><select value={mapping.account_id} onChange={e=>setPayrollAccountingMappings(prev=>prev.map(item=>item.id===mapping.id?{...item,account_id:e.target.value}:item))}>{accounts.filter(account=>account.is_active&&(mapping.item_type==='earning'?account.account_type==='expense':['asset','liability'].includes(account.account_type))).map(account=><option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}</select></td><td><div className="row-actions"><button type="button" className="text-btn" disabled={payrollAccountingSaving} onClick={()=>void updatePayrollAccountingMapping(mapping)}>Simpan</button><button type="button" className="text-btn" disabled={payrollAccountingSaving} onClick={()=>void deletePayrollAccountingMapping(mapping)}>Hapus</button></div></td></tr>)}</tbody></table></div>}

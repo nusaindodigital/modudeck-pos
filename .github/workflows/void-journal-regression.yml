@@ -6,7 +6,6 @@ on:
     branches:
       - main
       - feature/bank-reconciliation-smart-suggestions
-      - feature/bank-statement-csv-import
     paths:
       - "supabase/migrations/**"
       - "supabase/tests/**"
@@ -16,7 +15,6 @@ on:
     paths:
       - "supabase/migrations/**"
       - "supabase/tests/**"
-      - "supabase/config.toml"
       - ".github/workflows/void-journal-regression.yml"
 
 concurrency:
@@ -181,6 +179,34 @@ jobs:
       - name: Run bank statement CSV import security regression
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_bank_csv_import_regression.sql
+
+      - name: Apply bank reconciliation match candidate migration
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/034_bank_reconciliation_match_candidates.sql
+
+      - name: Verify bank reconciliation candidate migration is idempotent
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/034_bank_reconciliation_match_candidates.sql
+
+      - name: Audit bank reconciliation matching candidate security
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_bank_match_candidates_regression.sql
+
+      - name: Apply bank reconciliation writer fence migration
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/035_bank_reconciliation_writer_fence.sql
+
+      - name: Verify bank reconciliation writer fence migration is idempotent
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/035_bank_reconciliation_writer_fence.sql
+
+      - name: Run bank reconciliation concurrency writer-fence regression
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_reconciliation_concurrency_regression.sql
+
+      - name: Run real two-session bank reconciliation concurrency smoke test
+        run: |
+          bash supabase/tests/accounting_reconciliation_concurrency_smoke.sh
 
       - name: Run accounting financial reports security regression
         run: |
