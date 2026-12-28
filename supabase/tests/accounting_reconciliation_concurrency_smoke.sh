@@ -51,7 +51,7 @@ finalizer_pid=$!
 sleep 0.25
 
 set +e
-"${psql_cmd[@]}" --command "update public.journal_lines set description=description || ' [race-write]' where id='$bank_line_id'::uuid" >"$writer_log" 2>&1
+"${psql_cmd[@]}" --command "set lock_timeout='10s'; update public.journal_lines set description=description || ' [race-write]' where id='$bank_line_id'::uuid" >"$writer_log" 2>&1
 writer_status=$?
 set -e
 wait "$finalizer_pid"
@@ -68,7 +68,8 @@ if ! grep -Eqi 'rekonsiliasi bank final|sudah direkonsiliasi|Buka kembali rekons
 fi
 
 final_state="$("${psql_cmd[@]}" --command "select r.status || '|' || jl.description from public.accounting_bank_reconciliations r cross join public.journal_lines jl where r.id='$recon_id'::uuid and jl.id='$bank_line_id'::uuid")"
-if [[ "$final_state" != "reconciled|[TEST] $tag bank" ]]; then
+expected_state="reconciled|[TEST] $tag bank"
+if [[ "$final_state" != "$expected_state" ]]; then
   echo "FAIL: final state is unexpected: $final_state"
   exit 1
 fi
