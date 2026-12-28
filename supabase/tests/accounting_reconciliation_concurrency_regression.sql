@@ -9,6 +9,7 @@ declare
   v_match text;
   v_share_locks integer;
   v_lock_all_sites integer;
+  v_ordered_lock_sites integer;
 begin
   select pg_get_functiondef('public.guard_closed_accounting_period_journal()'::regprocedure)
     into v_guard;
@@ -23,8 +24,11 @@ begin
   select count(*) into v_lock_all_sites
   from regexp_matches(v_guard,'perform[[:space:]]+r\.id','gi');
 
-  if v_share_locks < 4 or v_lock_all_sites < 4 then
-    raise exception 'Journal guard must share-lock every matching reconciliation for old/new journal entry and journal line mutations; locks %, all-row lock sites %.',v_share_locks,v_lock_all_sites;
+  select count(*) into v_ordered_lock_sites
+  from regexp_matches(v_guard,'order[[:space:]]+by[[:space:]]+r\.id','gi');
+
+  if v_share_locks < 4 or v_lock_all_sites < 4 or v_ordered_lock_sites < 4 then
+    raise exception 'Journal guard must share-lock every matching reconciliation for old/new journal entry and journal line mutations; locks %, all-row lock sites %, deterministic lock orders %.',v_share_locks,v_lock_all_sites,v_ordered_lock_sites;
   end if;
   if position('limit 1' in lower(v_guard))>0 then
     raise exception 'Journal guard must not limit its lock query to one reconciliation row.';
