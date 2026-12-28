@@ -41,6 +41,19 @@ type HrPayrollEntry = { id:string; payroll_period_id:string; employee_id:string;
 type HrPayrollItem = { id:string; payroll_entry_id:string; item_type:'earning'|'deduction'; item_code:string; item_label:string; amount:number; source:'manual'|'attendance'|'overtime'|'statutory'|'system'; notes:string|null }
 type HrPayrollItemDraft = { item_type:'earning'|'deduction'; item_code:string; item_label:string; amount:string; source:'manual'|'attendance'|'overtime'|'statutory'|'system'; notes:string }
 type HrPayrollAuditEvent = { id:string; payroll_period_id:string; event_type:'submitted'|'approved'|'paid'|'voided'; from_status:string; to_status:string; actor_id:string|null; occurred_at:string; details:Record<string,unknown> }
+type BankCsvParsedRow = { row_number:number; transaction_date:string; description:string; reference:string|null; debit:number; credit:number }
+const parseCsvMatrix = (source:string):string[][] => {
+  const first=(source.split(/\r?\n/,1)[0]||'')
+  const delimiter=[';',',','\t'].map(d=>({d,n:first.split(d).length})).sort((a,b)=>b.n-a.n)[0].d
+  const rows:string[][]=[];let row:string[]=[];let cell='';let quoted=false
+  for(let i=0;i<source.length;i++){const c=source[i];if(c==='"'){if(quoted&&source[i+1]==='"'){cell+='"';i++}else quoted=!quoted}
+    else if(c===delimiter&&!quoted){row.push(cell.trim());cell=''}
+    else if((c==='\n'||c==='\r')&&!quoted){if(c==='\r'&&source[i+1]==='\n')i++;row.push(cell.trim());cell='';if(row.some(x=>x!==''))rows.push(row);row=[]}
+    else cell+=c}
+  if(cell!==''||row.length){row.push(cell.trim());if(row.some(x=>x!==''))rows.push(row)}return rows
+}
+const parseBankCsvDate=(v:string):string=>{const s=v.trim();if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;const m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);if(!m)return '';const d=+m[1],mo=+m[2],y=+m[3],dt=new Date(Date.UTC(y,mo-1,d));return dt.getUTCFullYear()===y&&dt.getUTCMonth()===mo-1&&dt.getUTCDate()===d?y+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0'):''}
+const parseBankCsvAmount=(v:string):number=>{let s=v.trim().replace(/\s|Rp\.?/gi,'');const neg=s.startsWith('-')||(/^\(.+\)$/.test(s));s=s.replace(/[()\-]/g,'').replace(/[^\d,.]/g,'');const c=s.lastIndexOf(','),d=s.lastIndexOf('.');if(c>=0&&d>=0){const x=Math.max(c,d);s=s.slice(0,x).replace(/[,.]/g,'')+'.'+s.slice(x+1).replace(/[,.]/g,'')}else if(c>=0){const n=s.length-c-1;s=n>0&&n<=2?s.slice(0,c).replace(/,/g,'')+'.'+s.slice(c+1):s.replace(/,/g,'')}else if(d>=0){const n=s.length-d-1;s=n>0&&n<=2?s.slice(0,d).replace(/\./g,'')+'.'+s.slice(d+1):s.replace(/\./g,'')}const a=Number(s);return Number.isFinite(a)?(neg?-a:a):NaN}
 const localDateValue = (date: Date) => { const year = date.getFullYear(); const month = String(date.getMonth() + 1).padStart(2, '0'); const day = String(date.getDate()).padStart(2, '0'); return `${year}-${month}-${day}` }
 const monthStartValue = () => { const now = new Date(); return localDateValue(new Date(now.getFullYear(), now.getMonth(), 1)) }
 const APP_URL = 'https://modudeck-pos-neo1.netlify.app'
@@ -131,6 +144,19 @@ export default function App() {
   const [bankStatementForm, setBankStatementForm] = useState({transaction_date:localDateValue(new Date()),description:'',reference:'',debit:'0',credit:'0'})
   const [bankReconciliationSaving, setBankReconciliationSaving] = useState(false)
   const [bankLineSaving, setBankLineSaving] = useState(false)
+  const [bankCsvFile,setBankCsvFile]=useState<File|null>(null)
+  const [bankCsvHeaders,setBankCsvHeaders]=useState<string[]>([])
+  const [bankCsvRecords,setBankCsvRecords]=useState<string[][]>([])
+  const [bankCsvMapping,setBankCsvMapping]=useState({date:'',description:'',reference:'',debit:'',credit:''})
+  const [bankCsvSaving,setBankCsvSaving]=useState(false)
+  const bankCsvPreview=useMemo(()=>bankCsvRecords.map((row,index):BankCsvParsedRow|null=>{
+    const col=(key:keyof typeof bankCsvMapping)=>bankCsvHeaders.indexOf(bankCsvMapping[key])
+    const date=parseBankCsvDate(row[col('date')]||''),description=(row[col('description')]||'').trim()
+    const reference=(row[col('reference')]||'').trim()||null,debit=parseBankCsvAmount(row[col('debit')]||'0'),credit=parseBankCsvAmount(row[col('credit')]||'0')
+    if(!date||!description||!Number.isFinite(debit)||!Number.isFinite(credit)||debit<0||credit<0||((debit>0)===(credit>0)))return null
+    return {row_number:index+2,transaction_date:date,description,reference,debit,credit}
+  }),[bankCsvRecords,bankCsvHeaders,bankCsvMapping])
+
   const [bankReopenReason, setBankReopenReason] = useState('')
   const [payrollAccountingSetting, setPayrollAccountingSetting] = useState<PayrollAccountingSetting|null>(null)
   const [payrollAccountingMappings, setPayrollAccountingMappings] = useState<PayrollAccountingMapping[]>([])
@@ -456,6 +482,33 @@ export default function App() {
       await loadData()
     }
     setBankLineSaving(false)
+  }
+
+  async function readBankCsvFile(file:File) {
+    setBankCsvFile(file);setBankCsvHeaders([]);setBankCsvRecords([])
+    if(file.size>5*1024*1024){setNotice('Ukuran CSV maksimal 5 MB.');return}
+    if(!file.name.toLowerCase().endsWith('.csv')){setNotice('Pilih file .csv.');return}
+    const matrix=parseCsvMatrix(await file.text());if(matrix.length<2){setNotice('CSV harus memiliki header dan minimal satu baris data.');return}
+    const headers=matrix[0].map((v,i)=>v||('Kolom '+(i+1))),norm=headers.map(v=>v.toLowerCase().replace(/[^a-z0-9]/g,''))
+    const find=(aliases:string[])=>headers[norm.findIndex(v=>aliases.includes(v))]||''
+    setBankCsvHeaders(headers);setBankCsvRecords(matrix.slice(1))
+    setBankCsvMapping({date:find(['tanggal','date','transactiondate','valuedate']),description:find(['keterangan','deskripsi','description','remark','details']),reference:find(['referensi','reference','ref','transactionid']),debit:find(['debit','uangkeluar','withdrawal']),credit:find(['kredit','credit','uangmasuk','deposit'])})
+    setNotice('CSV terbaca. Periksa pemetaan kolom dan pratinjau sebelum impor.')
+  }
+  async function importBankCsv() {
+    if(!supabase||!workspace||!selectedBankReconciliation||!bankCsvFile||bankCsvSaving)return
+    const validRows=bankCsvPreview.filter((row):row is BankCsvParsedRow=>row!==null)
+    if(!validRows.length||validRows.length!==bankCsvRecords.length){setNotice('Ada baris tidak valid. Periksa tanggal, keterangan, debit dan kredit.');return}
+    if(validRows.some(r=>r.transaction_date<selectedBankReconciliation.period_start||r.transaction_date>selectedBankReconciliation.period_end)){setNotice('Ada tanggal di luar rentang rekonsiliasi.');return}
+    if(!window.confirm('Impor '+validRows.length+' mutasi ke rekonsiliasi ini?'))return
+    setBankCsvSaving(true);setNotice('')
+    try{
+      const digest=await crypto.subtle.digest('SHA-256',await bankCsvFile.arrayBuffer())
+      const key=Array.from(new Uint8Array(digest)).map(v=>v.toString(16).padStart(2,'0')).join('')
+      const {data,error}=await supabase.rpc('import_workspace_bank_statement_csv',{p_workspace_id:workspace.id,p_reconciliation_id:selectedBankReconciliation.id,p_import_key:key,p_file_name:bankCsvFile.name,p_rows:validRows.map(r=>({row_number:r.row_number,transaction_date:r.transaction_date,description:r.description,reference:r.reference,debit:r.debit,credit:r.credit}))})
+      if(error)setNotice(error.message);else{setBankCsvFile(null);setBankCsvHeaders([]);setBankCsvRecords([]);setNotice('Berhasil mengimpor '+Number((data as Array<{imported_count:number}>|null)?.[0]?.imported_count||bankCsvPreview.length)+' mutasi. Silakan cocokkan dengan jurnal.');await loadData()}
+    }catch(e){setNotice(e instanceof Error?e.message:'Gagal mengimpor CSV.')}
+    setBankCsvSaving(false)
   }
 
   async function matchBankStatementLine(line: BankStatementLine) {
@@ -1320,6 +1373,17 @@ export default function App() {
         </form>
         {bankReconciliations.length>0&&<label style={{display:'block',marginTop:18}}>Pilih rekonsiliasi<select value={selectedBankReconciliationId} onChange={e=>setSelectedBankReconciliationId(e.target.value)}>{bankReconciliations.map(item=>{const account=accounts.find(a=>a.id===item.account_id);return <option key={item.id} value={item.id}>{account?.code||'Akun'} · {item.period_start} — {item.period_end} · {item.status==='reconciled'?'Final':'Draft'}</option>})}</select></label>}
         {!selectedBankReconciliation?<div className="empty-state"><Wallet size={26}/><b>Belum ada rekonsiliasi bank</b><span>Buat rekonsiliasi untuk mulai memasukkan mutasi rekening koran.</span></div>:<><div className="stats-grid" style={{marginTop:16}}><article className="stat-card"><span>Saldo awal</span><strong>{money(Number(selectedBankReconciliation.statement_opening_balance))}</strong></article><article className="stat-card"><span>Saldo akhir rekening koran</span><strong>{money(Number(selectedBankReconciliation.statement_closing_balance))}</strong></article><article className="stat-card"><span>Mutasi dicocokkan</span><strong>{bankStatementLines.filter(line=>line.matched_journal_line_id).length}/{bankStatementLines.length}</strong><small>{selectedBankReconciliation.status==='reconciled'?'Rekonsiliasi final':'Belum final'}</small></article></div>
+          {selectedBankReconciliation.status==='draft'&&<div className="panel" style={{marginTop:16,padding:16}}>
+            <div className="panel-head"><div><h3>Impor mutasi dari CSV</h3><p>Unggah rekening koran, petakan kolom, lalu periksa pratinjau sebelum disimpan.</p></div><span className="role-pill">MAKS. 2.000 BARIS</span></div>
+            <label>File rekening koran (.csv)<input type="file" accept=".csv,text/csv" onChange={e=>{const f=e.target.files?.[0];if(f)void readBankCsvFile(f)}}/></label>
+            {bankCsvFile&&<><p className="hint">{bankCsvFile.name} · {bankCsvRecords.length} baris data</p>
+              <div className="expense-form">{([['date','Tanggal'],['description','Keterangan'],['reference','Referensi (opsional)'],['debit','Debit / uang keluar'],['credit','Kredit / uang masuk']] as Array<[keyof typeof bankCsvMapping,string]>).map(([key,label])=><label key={key}>{label}<select value={bankCsvMapping[key]} onChange={e=>setBankCsvMapping(old=>({...old,[key]:e.target.value}))}><option value="">Pilih kolom</option>{bankCsvHeaders.map(h=><option key={h} value={h}>{h}</option>)}</select></label>)}</div>
+              <p className="hint">{bankCsvPreview.length} dari {bankCsvRecords.length} baris valid. Tanggal: YYYY-MM-DD atau DD/MM/YYYY. Nominal mendukung format Indonesia/internasional.</p>
+              <div className="table-wrap"><table><thead><tr><th>BARIS</th><th>TANGGAL</th><th>KETERANGAN</th><th>DEBIT</th><th>KREDIT</th><th>VALIDASI</th></tr></thead><tbody>{bankCsvRecords.slice(0,10).map((row,i)=>{const r=bankCsvPreview[i];return <tr key={i}><td>{i+2}</td><td>{r?.transaction_date||'—'}</td><td>{r?.description||'—'}</td><td>{r?money(r.debit):'—'}</td><td>{r?money(r.credit):'—'}</td><td>{r?<span className="stock">Valid</span>:<span className="role-pill">Periksa data</span>}</td></tr>})}</tbody></table></div>
+              {bankCsvRecords.length>10&&<p className="hint">Pratinjau 10 baris pertama; semua baris tetap divalidasi.</p>}
+              <button type="button" className="primary-btn" disabled={bankCsvSaving||bankCsvPreview.length!==bankCsvRecords.length||!bankCsvPreview.length||!bankCsvMapping.date||!bankCsvMapping.description||!bankCsvMapping.debit||!bankCsvMapping.credit} onClick={()=>void importBankCsv()}>{bankCsvSaving?'Mengimpor...':'Validasi & impor '+bankCsvPreview.length+' mutasi'}</button>
+            </>}
+          </div>}
           {selectedBankReconciliation.status==='draft'&&<form className="expense-form" onSubmit={addBankStatementLine}><label>Tanggal mutasi<input required type="date" min={selectedBankReconciliation.period_start} max={selectedBankReconciliation.period_end} value={bankStatementForm.transaction_date} onChange={e=>setBankStatementForm({...bankStatementForm,transaction_date:e.target.value})}/></label><label>Keterangan<input required maxLength={240} value={bankStatementForm.description} onChange={e=>setBankStatementForm({...bankStatementForm,description:e.target.value})} placeholder="Contoh: Transfer pelanggan"/></label><label>Referensi<input value={bankStatementForm.reference} onChange={e=>setBankStatementForm({...bankStatementForm,reference:e.target.value})} placeholder="Nomor referensi (opsional)"/></label><label>Debit rekening koran (uang keluar)<input type="number" min="0" step="0.01" value={bankStatementForm.debit} onChange={e=>setBankStatementForm({...bankStatementForm,debit:e.target.value,credit:'0'})}/></label><label>Kredit rekening koran (uang masuk)<input type="number" min="0" step="0.01" value={bankStatementForm.credit} onChange={e=>setBankStatementForm({...bankStatementForm,credit:e.target.value,debit:'0'})}/></label><button className="primary-btn" disabled={bankLineSaving}>{bankLineSaving?'Menyimpan...':'Tambah mutasi rekening koran'}</button></form>}
           {bankStatementLines.length===0?<div className="empty-state">Belum ada mutasi rekening koran untuk dicocokkan.</div>:<div className="table-wrap"><table><thead><tr><th>TANGGAL</th><th>KETERANGAN / REF</th><th>DEBIT BANK</th><th>KREDIT BANK</th><th>COCOKKAN DENGAN JURNAL</th><th>STATUS</th></tr></thead><tbody>{bankStatementLines.map(line=>{const matchedCandidate=bankReconciliationCandidates.find(candidate=>candidate.journal_line_id===line.matched_journal_line_id);return <tr key={line.id}><td>{new Date(line.transaction_date+'T00:00:00').toLocaleDateString('id-ID')}</td><td><b>{line.description}</b><small>{line.reference||'—'}</small></td><td>{Number(line.statement_debit)>0?money(Number(line.statement_debit)):'—'}</td><td>{Number(line.statement_credit)>0?money(Number(line.statement_credit)):'—'}</td><td>{line.matched_journal_line_id?<><b>{matchedCandidate?.entry_no||'Jurnal cocok'}</b><small>{matchedCandidate?.description||''}</small></>:<select disabled={selectedBankReconciliation.status!=='draft'} value={bankCandidateSelection[line.id]||''} onChange={e=>setBankCandidateSelection(prev=>({...prev,[line.id]:e.target.value}))}><option value="">Pilih mutasi buku besar</option>{bankReconciliationCandidates.filter(candidate=>!candidate.is_matched).map(candidate=><option key={candidate.journal_line_id} value={candidate.journal_line_id}>{candidate.entry_date} · {candidate.entry_no} · {money(Number(candidate.debit)-Number(candidate.credit))}</option>)}</select>}</td><td>{line.matched_journal_line_id?<span className="stock">Cocok</span>:<span className="role-pill">Belum cocok</span>}{selectedBankReconciliation.status==='draft'&&<div className="row-actions">{line.matched_journal_line_id?<button type="button" className="text-btn" disabled={bankLineSaving} onClick={()=>void unmatchBankStatementLine(line)}>Lepas</button>:<button type="button" className="text-btn" disabled={bankLineSaving||!bankCandidateSelection[line.id]} onClick={()=>void matchBankStatementLine(line)}>Cocokkan</button>}</div>}</td></tr>})}</tbody></table></div>}
           {selectedBankReconciliation.status==='draft'?<button className="primary-btn" style={{marginTop:16}} disabled={bankReconciliationSaving||bankStatementLines.length===0||bankStatementLines.some(line=>!line.matched_journal_line_id)} onClick={()=>void finalizeBankReconciliation(selectedBankReconciliation)}>Selesaikan dan kunci rekonsiliasi</button>:<div style={{marginTop:16}}><span className="stock">Final pada {selectedBankReconciliation.reconciled_at?new Date(selectedBankReconciliation.reconciled_at).toLocaleString('id-ID'):'—'}</span><label>Alasan membuka kembali<input value={bankReopenReason} onChange={e=>setBankReopenReason(e.target.value)} minLength={10} placeholder="Minimal 10 karakter"/></label><button className="secondary-btn" disabled={bankReconciliationSaving||bankReopenReason.trim().length<10} onClick={()=>void reopenBankReconciliation(selectedBankReconciliation)}>Buka kembali rekonsiliasi</button></div>}
