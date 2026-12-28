@@ -50,6 +50,11 @@ begin
     (v_workspace_id,'10000000-0000-4000-8000-000000000002','cashier'),
     (v_workspace_id,'10000000-0000-4000-8000-000000000003','warehouse')
   on conflict (workspace_id,user_id) do nothing;
+
+  -- Warehouse RLS regression requires a product in the same workspace.
+  insert into public.products(workspace_id,name,sku,price,cost,stock)
+  values (v_workspace_id,'CI Warehouse Read-Only Product','CI-WAREHOUSE-001',100,50,10)
+  on conflict (workspace_id,sku) where sku is not null and sku <> '' do nothing;
 end;
 $seed$;
 
