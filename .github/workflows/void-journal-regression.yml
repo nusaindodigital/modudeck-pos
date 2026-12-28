@@ -204,6 +204,10 @@ jobs:
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_reconciliation_concurrency_regression.sql
 
+      - name: Run real two-session bank reconciliation concurrency smoke test
+        run: |
+          bash supabase/tests/accounting_reconciliation_concurrency_smoke.sh
+
       - name: Run accounting financial reports security regression
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_financial_reports_regression.sql
