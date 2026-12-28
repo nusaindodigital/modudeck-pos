@@ -24,6 +24,7 @@ bank_line_id=""
 recon_id=""
 writer_log="$(mktemp)"
 finalizer_log="$(mktemp)"
+writer_status_file="$(mktemp)"
 
 cleanup() {
   if [[ -n "$recon_id" ]]; then
@@ -32,7 +33,7 @@ cleanup() {
   if [[ -n "$entry_id" ]]; then
     "${psql_cmd[@]}" --command "delete from public.journal_lines where journal_entry_id='$entry_id'::uuid; delete from public.journal_entries where id='$entry_id'::uuid" >/dev/null 2>&1 || true
   fi
-  rm -f "$writer_log" "$finalizer_log"
+  rm -f "$writer_log" "$finalizer_log" "$writer_status_file"
 }
 trap cleanup EXIT
 
@@ -45,16 +46,44 @@ recon_id="$("${psql_cmd[@]}" --command "insert into public.accounting_bank_recon
 # the finalized state. Session B attempts a real journal-line UPDATE whose trigger
 # must acquire FOR SHARE on this reconciliation row and reject after A commits.
 (
-  "${psql_cmd[@]}" --command "begin; select id from public.accounting_bank_reconciliations where id='$recon_id'::uuid for update; select pg_sleep(2); update public.accounting_bank_reconciliations set status='reconciled',reconciled_by='$user_id'::uuid,reconciled_at=now() where id='$recon_id'::uuid; commit" >"$finalizer_log" 2>&1
+  "${psql_cmd[@]}" --command "begin; select id from public.accounting_bank_reconciliations where id='$recon_id'::uuid for update; select pg_sleep(8); update public.accounting_bank_reconciliations set status='reconciled',reconciled_by='$user_id'::uuid,reconciled_at=now() where id='$recon_id'::uuid; commit" >"$finalizer_log" 2>&1
 ) &
 finalizer_pid=$!
 sleep 0.25
 
-set +e
-"${psql_cmd[@]}" --command "set lock_timeout='10s'; update public.journal_lines set description=description || ' [race-write]' where id='$bank_line_id'::uuid" >"$writer_log" 2>&1
-writer_status=$?
-set -e
+(
+  set +e
+  PGAPPNAME="${tag}-writer" "${psql_cmd[@]}" --command "set lock_timeout='10s'; update public.journal_lines set description=description || ' [race-write]' where id='$bank_line_id'::uuid" >"$writer_log" 2>&1
+  echo "$?" >"$writer_status_file"
+) &
+writer_pid=$!
+
+# Prove that PostgreSQL reports the writer waiting on a lock while the
+# finalizer still holds its transaction open. A late writer that merely sees
+# an already-finalized row must not make this concurrency test pass.
+lock_wait_seen=0
+for _ in $(seq 1 50); do
+  waiting="$( "${psql_cmd[@]}" --command "select count(*) from pg_stat_activity where application_name='$tag-writer' and state='active' and wait_event_type='Lock' and query ilike '%journal_lines%'")"
+  if [[ "$waiting" -gt 0 ]]; then
+    lock_wait_seen=1
+    break
+  fi
+  sleep 0.1
+done
+
 wait "$finalizer_pid"
+wait "$writer_pid" || true
+if [[ ! -s "$writer_status_file" ]]; then
+  echo "FAIL: writer session did not report an exit status."
+  cat "$writer_log"
+  exit 1
+fi
+writer_status="$(cat "$writer_status_file")"
+if [[ "$lock_wait_seen" -ne 1 ]]; then
+  echo "FAIL: did not observe the independent writer blocked on a PostgreSQL lock before finalization committed."
+  cat "$writer_log"
+  exit 1
+fi
 
 if [[ "$writer_status" -eq 0 ]]; then
   echo "FAIL: journal writer unexpectedly committed after reconciliation finalization."
@@ -74,4 +103,4 @@ if [[ "$final_state" != "$expected_state" ]]; then
   exit 1
 fi
 
-echo "PASS: two independent PostgreSQL sessions raced finalization against a journal-line write; finalization committed first and the blocked writer was rejected without changing the journal."
+echo "PASS: two independent PostgreSQL sessions overlapped; pg_stat_activity confirmed the journal writer waiting on a PostgreSQL lock before finalization committed, then the writer was rejected without changing the journal."
