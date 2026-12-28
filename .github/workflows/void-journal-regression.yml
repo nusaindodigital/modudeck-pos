@@ -232,6 +232,18 @@ jobs:
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_mapping_regression.sql
 
+      - name: Apply accounting mapping write guards migration
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/036_accounting_mapping_write_guards.sql
+
+      - name: Verify accounting mapping write guards migration is idempotent
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/036_accounting_mapping_write_guards.sql
+
+      - name: Run accounting mapping write guard regression
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_mapping_write_guards_regression.sql
+
       - name: Run operational role boundary regression
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/role_boundary_regression.sql
