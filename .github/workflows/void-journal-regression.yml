@@ -11,7 +11,6 @@ on:
       - "supabase/migrations/**"
       - "supabase/tests/**"
       - "supabase/config.toml"
-      - "supabase/config.toml"
       - ".github/workflows/void-journal-regression.yml"
   pull_request:
     paths:
