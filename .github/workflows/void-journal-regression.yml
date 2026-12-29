@@ -244,6 +244,18 @@ jobs:
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_mapping_write_guards_regression.sql
 
+      - name: Apply chart of accounts integrity guards migration
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/037_accounting_coa_integrity_guards.sql
+
+      - name: Verify chart of accounts integrity migration is idempotent
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/migrations/037_accounting_coa_integrity_guards.sql
+
+      - name: Run chart of accounts integrity regression
+        run: |
+          psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/accounting_coa_integrity_guards_regression.sql
+
       - name: Run operational role boundary regression
         run: |
           psql "$SUPABASE_TEST_DB_URL" --set ON_ERROR_STOP=1 --file supabase/tests/role_boundary_regression.sql
